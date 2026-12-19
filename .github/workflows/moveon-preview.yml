@@ -38,7 +38,7 @@ jobs:
           NODE_ENV: production
       - uses: actions/upload-artifact@v4
         with:
-          name: moveon-preview-test-signature
+          name: moveon-preview-${{ github.sha }}-test-signature
           path: Moveon-main/apps/mobile/android/app/build/outputs/apk/release/*.apk
           if-no-files-found: error
-          retention-days: 7
+          retention-days: 14
