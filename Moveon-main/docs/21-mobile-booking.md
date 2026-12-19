@@ -13,9 +13,18 @@ The app sends a fresh request key for each different order and reuses it for the
 
 ## Razorpay test checkout
 
-Use a native Expo development build with react-native-razorpay installed. Expo Go lacks the native module. Set EXPO_PUBLIC_API_URL and EXPO_PUBLIC_RAZORPAY_KEY_ID in the mobile environment. Configure RAZORPAY_KEY_ID (same rzp_test_ ID), RAZORPAY_KEY_SECRET and PAYMENT_WEBHOOK_SECRET in the API runtime. Keep both secrets server-side. Configure the test webhook for payment.captured at HTTPS /payments/webhook with that webhook secret. Without a key ID the API creates development orders only.
+Use a native Expo development build with react-native-razorpay installed. Expo Go lacks the native module. Set EXPO_PUBLIC_API_URL and EXPO_PUBLIC_RAZORPAY_KEY_ID in the mobile environment. Configure RAZORPAY_KEY_ID (same rzp_test_ ID), RAZORPAY_KEY_SECRET and PAYMENT_WEBHOOK_SECRET in the API runtime. Keep both secrets server-side. Configure the test webhook for payment.captured and refund.processed at HTTPS /payments/webhook with that webhook secret. Without a key ID the API creates development orders only.
 
-Only signed INR captures matching the stored amount confirm a booking. The test adapter ignores other events. Live payments, refunds and split settlements require further integration. Test cancellation, delayed capture, retries and duplicate callbacks before rollout.
+Only signed INR captures matching the stored amount confirm a booking. Refund requests use the local refund ID as an idempotency key. Signed refund callbacks must match the saved gateway refund, payment and amount. Automated split settlements remain separate.
+
+## Provider configuration
+
+Keep server credentials in runtime secrets. The API reads process.env directly. Use only the public key ID in the mobile build. Test mode is the default. To enable live mode after staging verification use matching live keys and set RAZORPAY_LIVE=true on the server and EXPO_PUBLIC_RAZORPAY_LIVE=true in a rebuilt app. Configure capture and both webhook events in the corresponding provider account.
+
+- Twilio uses TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN and TWILIO_MESSAGING_SERVICE_SID for OTP and queued SMS. Set OUTBOX_WORKER=on for automatic delivery. Verify sender eligibility and message templates for the intended destinations.
+- MAPBOX_TOKEN enables road routes and ETA. Publisher city search still uses the bundled city list.
+- AWS_REGION and S3_BUCKET select a private encrypted document bucket. Supply credentials through the AWS SDK credential chain. Allow the API role only the required object operations under docs/. Submit returned POST fields as multipart form data with the file last within five minutes. The server checks object size and declared MIME type. Content scanning is separate.
+Test cancellation, delayed capture, retries and duplicate callbacks before rollout.
 
 ## Passenger and publisher tools
 
@@ -23,7 +32,7 @@ Confirmed bookings expose pickup OTP, the latest tracking snapshot and ride chat
 
 ## Admin overview
 
-Set NEXT_PUBLIC_API_URL for the Next.js build. Sign in with a verified admin phone number. The overview uses the existing 30-day analytics endpoint. Other admin pages remain previews.
+Set NEXT_PUBLIC_API_URL for the Next.js build. Sign in with a verified admin phone number. The overview uses the existing 30-day analytics endpoint. Admin settings, reports and disputes use the same in-memory login.
 
 ## Verification
 

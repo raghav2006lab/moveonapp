@@ -1,3 +1,4 @@
+import { MapboxRoutingProvider } from './routing.provider';
 import { Module } from '@nestjs/common';
 import { TrackingService } from './tracking.service';
 import { TrackingController, PublicLiveController, TrackingAdminController } from './tracking.controllers';
@@ -7,7 +8,7 @@ import { AuthModule } from '../auth/auth.module';
 
 @Module({
   imports: [AuthModule, RealtimeModule],
-  providers: [TrackingService, { provide: ROUTING_PROVIDER, useClass: DevRoutingProvider }],
+  providers: [TrackingService, { provide: ROUTING_PROVIDER, useFactory: () => process.env.MAPBOX_TOKEN ? new MapboxRoutingProvider() : new DevRoutingProvider() }],
   controllers: [TrackingController, PublicLiveController, TrackingAdminController],
   exports: [TrackingService],
 })

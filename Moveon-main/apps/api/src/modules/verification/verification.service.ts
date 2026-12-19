@@ -71,6 +71,7 @@ export class VerificationService {
     const isVehicleDoc = (VEHICLE_DOCS as readonly string[]).includes(b?.docType);
     if (!isVehicleDoc && !(USER_DOCS as readonly string[]).includes(b?.docType)) throw new BadRequestException('Unknown document type');
     if (!b.storageKey?.startsWith(`docs/${userId}/`)) throw new ForbiddenException('Invalid upload reference');
+    await this.storage.check?.(b.storageKey, ALLOWED_TYPES);
     if (isVehicleDoc !== !!b.vehicleId) throw new BadRequestException(isVehicleDoc ? 'vehicleId is required for vehicle documents' : 'vehicleId must not be set for personal documents');
     if (NEEDS_EXPIRY.includes(b.docType)) {
       if (!/^\d{4}-\d{2}-\d{2}$/.test(b.expiresOn ?? '') || b.expiresOn! <= today()) throw new BadRequestException('Provide a future expiry date (YYYY-MM-DD)');

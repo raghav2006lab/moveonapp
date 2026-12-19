@@ -1,3 +1,4 @@
+import { TwilioSender } from './twilio';
 import { Module } from '@nestjs/common';
 import { AuthModule } from '../auth/auth.module';
 import { OutboxController } from './outbox.controller';
@@ -10,7 +11,7 @@ import { EMAIL_SENDER, NotConfiguredSender, PUSH_SENDER, SMS_SENDER } from './se
   controllers: [OutboxController],
   providers: [
     OutboxService,
-    { provide: SMS_SENDER, useClass: NotConfiguredSender },
+    { provide: SMS_SENDER, useClass: TwilioSender },
     { provide: EMAIL_SENDER, useClass: NotConfiguredSender },
     { provide: PUSH_SENDER, useClass: NotConfiguredSender },
   ],

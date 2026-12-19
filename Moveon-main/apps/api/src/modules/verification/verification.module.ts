@@ -1,3 +1,4 @@
+import { S3Storage } from './s3.provider';
 import { Module } from '@nestjs/common';
 import { VerificationService } from './verification.service';
 import { VerificationAdminService } from './verification-admin.service';
@@ -7,7 +8,7 @@ import { AuthModule } from '../auth/auth.module';
 
 @Module({
   imports: [AuthModule],
-  providers: [VerificationService, VerificationAdminService, { provide: STORAGE_PROVIDER, useClass: DevStorageProvider }],
+  providers: [VerificationService, VerificationAdminService, { provide: STORAGE_PROVIDER, useFactory: () => process.env.S3_BUCKET ? new S3Storage() : new DevStorageProvider() }],
   controllers: [VerificationController, VerificationAdminController],
   exports: [VerificationService],
 })

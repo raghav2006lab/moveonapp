@@ -2,6 +2,7 @@ import { Logger } from '@nestjs/common';
 import { randomUUID } from 'crypto';
 
 export interface StorageProvider {
+  check?(key:string, limits:Record<string,number>): Promise<void>;
   /** Short-lived URL the client uploads a file to. Key is chosen by the server, never by the client. */
   presignUpload(p: { key: string; contentType: string; maxBytes: number }): Promise<{ uploadUrl: string; headers?: Record<string, string> }>;
   /** Short-lived URL for staff to view a private document. */

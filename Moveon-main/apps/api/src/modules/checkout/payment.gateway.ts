@@ -14,16 +14,20 @@ export class DevPaymentGateway implements PaymentGateway {
   }
 }
 
-export class RazorpayTestGateway implements PaymentGateway {
+export function gatewayAuth() {
+  const key = process.env.RAZORPAY_KEY_ID;
+  const secret = process.env.RAZORPAY_KEY_SECRET;
+  const live = process.env.RAZORPAY_LIVE === 'true';
+  if (!key?.startsWith(live ? 'rzp_live_' : 'rzp_test_') || !secret || !process.env.PAYMENT_WEBHOOK_SECRET)
+    throw new Error('Check Razorpay mode, credentials and webhook secret');
+  return 'Basic ' + Buffer.from(key + ':' + secret).toString('base64');
+}
+
+export class RazorpayGateway implements PaymentGateway {
   async createOrder(p: { amount: number; bookingId: string; paymentId: string }) {
-    const key = process.env.RAZORPAY_KEY_ID;
-    const secret = process.env.RAZORPAY_KEY_SECRET;
-    if (!key?.startsWith('rzp_test_') || !secret || !process.env.PAYMENT_WEBHOOK_SECRET)
-      throw new Error('Razorpay test credentials and webhook secret required');
-    const auth = Buffer.from(key + ':' + secret).toString('base64');
     const res = await fetch('https://api.razorpay.com/v1/orders', {
       method: 'POST', signal: AbortSignal.timeout(8000),
-      headers: { Authorization: 'Basic ' + auth, 'Content-Type': 'application/json' },
+      headers: { Authorization: gatewayAuth(), 'Content-Type': 'application/json' },
       body: JSON.stringify({ amount: p.amount, currency: 'INR', receipt: p.paymentId, notes: { bookingId: p.bookingId } }),
     });
     if (!res.ok) throw new Error('Order creation failed');
