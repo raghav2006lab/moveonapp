@@ -4,6 +4,8 @@ import { PG_POOL } from '../../db/db.module';
 import { withTransaction } from '../../db/tx';
 
 const HOLD_HOURS = Number(process.env.SETTLEMENT_HOLD_HOURS ?? 24);
+const HELD = `EXISTS (SELECT 1 FROM disputes d WHERE d.booking_id=s.booking_id
+  AND (d.status IN ('OPEN','IN_REVIEW') OR d.outcome='MANUAL_FINANCE_REVIEW'))`;
 const OWNED = `(s.payee_user_id = $1 OR s.operator_id IN (SELECT id FROM bus_operators WHERE owner_user_id = $1))`;
 
 @Injectable()
@@ -44,13 +46,26 @@ export class SettlementsService {
     return rows.map((r) => ({ id: r.id, bookingId: r.booking_id, gross: +r.gross, platformFee: +r.platform_fee, net: +r.net, status: r.status, availableAt: r.available_at, paidAt: r.paid_at, payoutReference: r.reference }));
   }
 
-  /** PENDING -> AVAILABLE once the hold period has passed. TODO: skip bookings with open disputes. */
+  async queue() {
+    const result = await this.pool.query(
+      `SELECT s.id,s.booking_id AS "bookingId",coalesce(s.payee_user_id,s.operator_id) AS payee,
+        s.net,s.status,${HELD} AS held,b.completed_at AS "completedAt"
+        FROM settlements s JOIN bookings b ON b.id=s.booking_id
+        WHERE s.status IN ('PENDING','AVAILABLE') AND b.booking_status='COMPLETED' AND b.payment_status='SUCCESS'
+        ORDER BY held, s.status='AVAILABLE' DESC,b.completed_at LIMIT 100`);
+    return result.rows;
+  }
+
+  /** Serialize payout decisions with dispute inserts and transitions. */
+
   async releaseDue(): Promise<number> {
     return withTransaction(this.pool, async (c) => {
+      await c.query('LOCK TABLE disputes IN SHARE MODE');
       const r = await c.query(
         `UPDATE settlements s SET status='AVAILABLE', available_at=now()
            FROM bookings b
-          WHERE b.id=s.booking_id AND s.status='PENDING' AND b.completed_at < now() - ($1 || ' hours')::interval
+          WHERE b.id=s.booking_id AND s.status='PENDING' AND NOT ${HELD}
+            AND b.booking_status='COMPLETED' AND b.payment_status='SUCCESS' AND b.completed_at < now() - ($1 || ' hours')::interval
           RETURNING s.booking_id`, [String(HOLD_HOURS)]);
       if (r.rowCount) await c.query(`UPDATE bookings SET settlement_status='AVAILABLE' WHERE id = ANY($1)`, [r.rows.map((x) => x.booking_id)]);
       return r.rowCount ?? 0;
@@ -59,11 +74,17 @@ export class SettlementsService {
 
   /** Admin records a payout for AVAILABLE settlements of ONE payee. `reference` is unique => no duplicate payout. */
   async markPaid(adminId: string, settlementIds: string[], reference: string) {
-    if (!settlementIds?.length || !reference) throw new BadRequestException('settlementIds and reference are required');
+    reference = typeof reference === 'string' ? reference.trim() : '';
+    if (!Array.isArray(settlementIds) || !settlementIds.length || !reference) throw new BadRequestException('settlementIds and reference are required');
     return withTransaction(this.pool, async (c) => {
+      await c.query('LOCK TABLE disputes IN SHARE MODE');
       const q = await c.query(
-        `SELECT id, booking_id, payee_user_id, operator_id, net FROM settlements WHERE id = ANY($1) AND status='AVAILABLE' FOR UPDATE`, [settlementIds]);
-      if (q.rowCount !== settlementIds.length) throw new BadRequestException('All settlements must exist and be AVAILABLE');
+        `SELECT s.id,s.booking_id,s.payee_user_id,s.operator_id,s.net
+         FROM settlements s JOIN bookings b ON b.id=s.booking_id
+         WHERE s.id=ANY($1) AND s.status='AVAILABLE' AND NOT ${HELD}
+           AND b.booking_status='COMPLETED' AND b.payment_status='SUCCESS'
+         ORDER BY s.id FOR UPDATE OF s,b`, [settlementIds]);
+      if (q.rowCount !== settlementIds.length) throw new BadRequestException('Settlements must be available and free of disputes or finance holds');
       const keys = new Set(q.rows.map((r) => r.payee_user_id ?? `op:${r.operator_id}`));
       if (keys.size !== 1) throw new BadRequestException('A payout must be for a single payee');
       const first = q.rows[0];

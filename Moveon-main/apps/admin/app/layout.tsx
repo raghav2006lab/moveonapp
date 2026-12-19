@@ -10,6 +10,7 @@ const nav = [
   ['/commissions', 'Commission settings'],
   ['/cashback', 'Cashback campaigns'],
   ['/cities', 'Cities & categories'],
+  ['/settlements', 'Settlements'],
   ['/reports', 'Reports & disputes'],
 ];
 

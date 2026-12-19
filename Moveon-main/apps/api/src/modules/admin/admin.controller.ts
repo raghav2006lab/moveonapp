@@ -1,4 +1,4 @@
-import { Body, Controller, Post, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, Post, UseGuards } from '@nestjs/common';
 import { SettlementsService } from '../settlements/settlements.service';
 import { BookingsService } from '../bookings/bookings.service';
 import { JwtAuthGuard, RolesGuard, Roles, CurrentUser } from '../auth/guards';
@@ -10,6 +10,9 @@ import { JwtPayload } from '../auth/jwt';
 @Roles('ADMIN')
 export class AdminController {
   constructor(private settlements: SettlementsService, private bookings: BookingsService) {}
+
+  @Get('settlements')
+  queue() { return this.settlements.queue(); }
 
   @Post('settlements/release-due')
   async release() { return { released: await this.settlements.releaseDue() }; }

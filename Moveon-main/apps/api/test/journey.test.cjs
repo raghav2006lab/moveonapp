@@ -112,4 +112,22 @@ require('node:test')('migrated database: settings, booking, driver tools and com
   assert.equal((await wallet.summary(rider)).available, 10000);
   const analytics = new (load('analytics/analytics.service').AnalyticsService)(pool);
   assert.equal((await analytics.overview('30')).bookings.platformRevenue, 1000);
+
+  const settlements = new (load('settlements/settlements.service').SettlementsService)(pool);
+  const [item] = await settlements.queue();
+  assert.equal(Number(item.net), 19000);
+  await db.query("UPDATE bookings SET completed_at=now()-interval '90 days' WHERE id=$1", [bookingId]);
+  await db.query(
+    "INSERT INTO disputes(booking_id,opened_by,against_user,kind,details) VALUES($1,$2,$3,'OTHER','Test dispute')",
+    [bookingId, rider, driver],
+  );
+  assert.equal(await settlements.releaseDue(), 0);
+  assert.equal((await settlements.queue())[0].held, true);
+  await db.query("UPDATE disputes SET status='REJECTED',outcome='NO_REFUND'");
+  assert.equal(await settlements.releaseDue(), 1);
+  await db.query("UPDATE disputes SET status='RESOLVED',outcome='MANUAL_FINANCE_REVIEW'");
+  await assert.rejects(settlements.markPaid(driver, [item.id], 'test-ref'), /finance holds/);
+  await db.query("UPDATE disputes SET status='REJECTED',outcome='NO_REFUND'");
+  assert.equal((await settlements.markPaid(driver, [item.id], 'test-ref')).amount, 19000);
+  await assert.rejects(settlements.markPaid(driver, [item.id], 'test-ref'), /available/);
 });
