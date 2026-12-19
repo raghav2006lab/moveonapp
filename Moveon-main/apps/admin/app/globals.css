@@ -24,3 +24,4 @@ button { background:var(--indigo); color:white; cursor:pointer; }
 button:disabled { opacity:.6; }
 [role=alert] { color:#9b1c2c; }
 @media(max-width:720px) { body { display:block; } aside { width:auto; } aside nav { flex-direction:row; overflow:auto; white-space:nowrap; } main { padding:16px; overflow:auto; } }
+section.card { margin-top:12px; } select { padding:12px; border:1px solid var(--border); border-radius:8px; }

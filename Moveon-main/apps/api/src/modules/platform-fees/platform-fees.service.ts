@@ -17,9 +17,9 @@ export class PlatformFeesService {
       `SELECT kind, basis_points, flat_amount FROM fee_rules
        WHERE category = $1
          AND active_from <= now() AND (active_to IS NULL OR active_to > now())
-         AND ($2::uuid IS NULL OR city_id IS NULL OR city_id = $2)
-         AND ($3::text IS NULL OR vehicle_type IS NULL OR vehicle_type = $3)
-         AND ($4::uuid IS NULL OR operator_id IS NULL OR operator_id = $4)
+         AND (city_id IS NULL OR city_id = $2)
+         AND (vehicle_type IS NULL OR vehicle_type = $3)
+         AND (operator_id IS NULL OR operator_id = $4)
        ORDER BY (operator_id IS NOT NULL) DESC, (vehicle_type IS NOT NULL) DESC,
                 (city_id IS NOT NULL) DESC, active_from DESC
        LIMIT 1`,

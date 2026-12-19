@@ -1,3 +1,4 @@
+import Gate from './Session';
 import './globals.css';
 import Link from 'next/link';
 import type { ReactNode } from 'react';
@@ -20,7 +21,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
           <h1>MoveOn</h1>
           <nav>{nav.map(([href, label]) => <Link key={href} href={href}>{label}</Link>)}</nav>
         </aside>
-        <main>{children}</main>
+        <main><Gate>{children}</Gate></main>
       </body>
     </html>
   );
