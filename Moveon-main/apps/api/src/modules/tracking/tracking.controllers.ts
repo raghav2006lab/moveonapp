@@ -10,6 +10,7 @@ export class TrackingController {
   constructor(private t: TrackingService) {}
 
   // publisher / operator (trip owner)
+  @Get('mine') mine(@CurrentUser() u: JwtPayload) { return this.t.mine(u.sub); }
   @Post('listings/:id/start') start(@CurrentUser() u: JwtPayload, @Param('id') id: string) { return this.t.start(u.sub, id); }
   @Post('listings/:id/ping') ping(@CurrentUser() u: JwtPayload, @Param('id') id: string, @Body() b: any) { return this.t.ping(u.sub, id, b); }
   @Post('listings/:id/end') end(@CurrentUser() u: JwtPayload, @Param('id') id: string) { return this.t.end(u.sub, id); }

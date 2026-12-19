@@ -1,0 +1,115 @@
+const { PGlite } = require('@electric-sql/pglite');
+const { pgcrypto } = require('@electric-sql/pglite/contrib/pgcrypto');
+const fs = require('fs'),
+  assert = require('node:assert/strict');
+const load = (p) => require(__dirname + '/../dist/apps/api/src/modules/' + p);
+require('node:test')('migrated database: settings, booking, driver tools and completion', async (t) => {
+  const db = new PGlite({ extensions: { pgcrypto } });
+  t.after(() => db.close());
+  for (const f of fs
+    .readdirSync(__dirname + '/../db')
+    .filter((x) => x.endsWith('.sql'))
+    .sort()) {
+    await db.exec('BEGIN;' + fs.readFileSync(__dirname + '/../db/' + f, 'utf8') + '\nCOMMIT;');
+  }
+  const pool = {
+    connect: async () => pool,
+    release() {},
+    query: async (q, args) => {
+      const r = await db.query(q, args);
+      return { ...r, rowCount: r.rows.length || r.affectedRows };
+    },
+  };
+  const { SettingsController } = load('admin/settings.controller');
+  const settings = new SettingsController(pool);
+  const user = {
+    sub: (await db.query("insert into users(phone) values ('+919999999999') returning id")).rows[0].id,
+  };
+  const save = (section, value) => settings.save(user, section, { reason: 'integration test', ...value });
+  await save('cities', { create: true, name: 'Delhi', state: 'Delhi' });
+  const cities = (await settings.list('cities')).rows;
+  assert.equal(cities.length, 5);
+  await save('cities', { ...cities[0], enabled: true });
+  await save('cashback', { create: true, name: 'Welcome' });
+  await save('cashback', {
+    id: (await settings.list('cashback')).rows[0].id,
+    reward: 10000,
+    minimum: 5000,
+    enabled: true,
+  });
+  await save('commissions', { category: 'CAR_POOL', value: 500 });
+  assert.equal((await settings.list('commissions')).rows.length, 1);
+  assert.equal((await db.query('SELECT * FROM audit_logs')).rows.length, 5);
+  const { TrackingService } = load('tracking/tracking.service');
+  assert.deepEqual(await new TrackingService(pool).mine(user.sub), []);
+
+  const driver = user.sub;
+  const rider = (await db.query("INSERT INTO users(phone) VALUES('+918888888888') RETURNING id")).rows[0].id;
+  await db.query("INSERT INTO user_roles(user_id,role,status) VALUES($1,'CARPOOL_PUBLISHER','VERIFIED')", [
+    driver,
+  ]);
+  const vehicleId = (
+    await db.query(
+      "INSERT INTO vehicles(owner_id,vehicle_type,registration_number,seats,status) VALUES($1,'CAR','TEST123',4,'VERIFIED') RETURNING id",
+      [driver],
+    )
+  ).rows[0].id;
+  const fees = new (load('platform-fees/platform-fees.service').PlatformFeesService)();
+  const listings = new (load('listings/listings.service').ListingsService)(pool, fees);
+  const { listingId } = await listings.publish(driver, {
+    category: 'CAR_POOL',
+    vehicleId,
+    cityId: cities[0].id,
+    origin: { name: 'Delhi', lat: 28.61, lng: 77.2 },
+    dest: { name: 'Chandigarh', lat: 30.73, lng: 76.78 },
+    totalSeats: 2,
+    pricePerSeat: 20000,
+    departsAt: new Date(Date.now() + 600000).toISOString(),
+  });
+  const checkout = new (load('checkout/checkout.service').CheckoutService)(
+    pool,
+    new (load('checkout/payment.gateway').DevPaymentGateway)(),
+    fees,
+  );
+  const dto = { listingId, seats: 1, idempotencyKey: 'test-booking' };
+  const { bookingId, payable } = await checkout.createBooking(rider, dto);
+  assert.equal(payable, 20000);
+  assert.equal((await checkout.createBooking(rider, dto)).replay, true);
+  const pay = (await db.query('SELECT id FROM payments WHERE booking_id=$1', [bookingId])).rows[0];
+  const bookings = new (load('bookings/bookings.service').BookingsService)(
+    pool,
+    fees,
+    null,
+    new (load('cashback/cashback.service').CashbackService)(),
+  );
+  await bookings.markPaymentSuccess(bookingId, pay.id, 'pay_test');
+  const bus = { publish() {} };
+  const tracking = new TrackingService(
+    pool,
+    bus,
+    new (load('tracking/routing.provider').DevRoutingProvider)(),
+  );
+  assert.equal((await tracking.mine(driver))[0].passengers.length, 1);
+  assert.equal((await tracking.mine(rider)).length, 0);
+  await tracking.start(driver, listingId);
+  await tracking.ping(driver, listingId, { lat: 28.6, lng: 77.1 });
+  assert.equal((await tracking.passengerSnapshot(rider, bookingId)).vehicle.lat, 28.6);
+  const chat = new (load('chat/chat.service').ChatService)(pool, bus);
+  const { conversationId } = await chat.openForBooking(rider, bookingId);
+  await chat.send(driver, conversationId, { text: 'At pickup', clientId: 'message-123' });
+  assert.equal((await chat.messages(rider, conversationId, {}))[0].body, 'At pickup');
+  const trips = new (load('safety/trips.service').TripsService)(pool);
+  await assert.rejects(bookings.completeBooking(bookingId), /Verify pickup/);
+  const { otp } = await trips.getOtp(rider, bookingId);
+  assert.ok((await trips.verifyOtp(driver, bookingId, otp)).verified);
+  await tracking.end(driver, listingId);
+  await db.query("UPDATE listings SET departs_at=now()-interval '1 hour' WHERE id=$1", [listingId]);
+  assert.equal((await bookings.completeBooking(bookingId)).platformFee, 1000);
+  assert.ok((await bookings.completeBooking(bookingId)).alreadyCompleted);
+  const safety = new (load('safety/safety.service').SafetyService)(pool);
+  assert.ok((await safety.sos(rider, { bookingId })).sosId);
+  const wallet = new (load('wallet/wallet.service').WalletService)(pool);
+  assert.equal((await wallet.summary(rider)).available, 10000);
+  const analytics = new (load('analytics/analytics.service').AnalyticsService)(pool);
+  assert.equal((await analytics.overview('30')).bookings.platformRevenue, 1000);
+});

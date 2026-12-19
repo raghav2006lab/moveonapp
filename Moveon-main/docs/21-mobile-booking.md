@@ -37,3 +37,9 @@ Set NEXT_PUBLIC_API_URL for the Next.js build. Sign in with a verified admin pho
 ## Verification
 
 From Moveon-main run npm install, npm test, npm run lint and npm run build. From apps/mobile run npx expo export --platform android --platform ios to check JS bundles. A native build and a configured backend are still required for device testing.
+
+## Driver workflow
+
+Open Profile → My published rides to view departures and confirmed, paid passengers. Start location sharing from the ride card and keep Profile in the foreground. Leaving Profile or putting the app in the background stops the device watcher and requests an end to the server session. If disconnected, the last position may remain visible. Refresh after passenger changes. Enter each rider’s pickup code before marking their journey complete at the destination.
+
+The API journey test uses a temporary PGlite database and the repository migrations. It exercises the services directly with development payments and a local event bus. It does not require production credentials or touch the configured database.

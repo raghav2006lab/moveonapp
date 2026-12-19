@@ -110,6 +110,7 @@ export class BookingsService {
       if (b.payment_status !== 'SUCCESS') throw new BadRequestException('Payment not successful');
       if (b.booking_status === 'COMPLETED') return { alreadyCompleted: true };
       if (b.booking_status !== 'CONFIRMED') throw new BadRequestException('Booking not confirmed');
+      if (!b.pickup_verified_at) throw new BadRequestException('Verify pickup before completing the booking');
 
       // Use the frozen snapshot so admin fee changes never alter confirmed bookings.
       const rule = b.fee_rule_snapshot?.kind

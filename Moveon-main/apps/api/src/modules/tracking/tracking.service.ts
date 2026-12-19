@@ -39,6 +39,21 @@ export class TrackingService {
 
   // ---------------------------------------------------------------- driver side
 
+  async mine(userId: string) {
+    const result = await this.pool.query(
+      `SELECT l.id,l.origin_name AS origin,l.dest_name AS destination,l.departs_at AS "departsAt",
+       coalesce(jsonb_agg(jsonb_build_object('id',b.id,'name',coalesce(u.full_name,'Passenger'),
+       'seats',b.seats_count,'boarded',b.pickup_verified_at IS NOT NULL) ORDER BY b.id)
+       FILTER (WHERE b.id IS NOT NULL),'[]'::jsonb) AS passengers
+       FROM listings l LEFT JOIN bus_operators bo ON bo.id=l.operator_id
+       LEFT JOIN bookings b ON b.listing_id=l.id AND b.booking_status='CONFIRMED' AND b.payment_status='SUCCESS'
+       LEFT JOIN users u ON u.id=b.passenger_id
+       WHERE coalesce(l.publisher_id,bo.owner_user_id)=$1 AND l.trip_status NOT IN ('COMPLETED','CANCELLED')
+       AND l.departs_at >= now()-interval '12 hours'
+       GROUP BY l.id ORDER BY l.departs_at LIMIT 50`, [userId]);
+    return result.rows;
+  }
+
   async start(userId: string, listingId: string) {
     requireUuid(listingId, 'Trip');
     return withTransaction(this.pool, async (c) => {

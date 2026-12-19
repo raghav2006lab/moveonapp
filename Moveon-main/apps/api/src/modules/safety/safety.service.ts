@@ -7,10 +7,10 @@ import { withTransaction } from '../../db/tx';
 export const REPORT_KINDS = ['SUSPECTED_COMMERCIAL', 'SAFETY', 'FRAUD', 'HARASSMENT', 'OTHER'] as const;
 const sha = (s: string) => createHash('sha256').update(s).digest('hex');
 
-// Must only promise what really happens. No SMS sender exists yet.
+// Must only promise what really happens. Delivery depends on the configured messaging worker.
 export const EMERGENCY_GUIDANCE = [
   'If you are in immediate danger, call 112 (India emergency number).',
-  'Your trusted contacts have NOT been messaged. Call or message them yourself now.',
+  'SMS delivery to trusted contacts is unconfirmed. Call or message them yourself now.',
   'Move to a public, well-lit place if you can do so safely.',
   'Do not wait for MoveOn to respond.',
 ];
@@ -25,7 +25,7 @@ export class SafetyService {
     return withTransaction(this.pool, async (c) => {
       if (body?.bookingId) {
         const b = await c.query(`SELECT 1 FROM bookings b JOIN listings l ON l.id=b.listing_id
-                                 WHERE b.id=$1 AND (b.passenger_id=$2 OR l.publisher_id=$2)`, [body.bookingId, userId]);
+                                 LEFT JOIN bus_operators bo ON bo.id=l.operator_id WHERE b.id=$1 AND (b.passenger_id=$2 OR coalesce(l.publisher_id,bo.owner_user_id)=$2)`, [body.bookingId, userId]);
         if (!b.rowCount) throw new ForbiddenException('Not your booking');
       }
       const e = await c.query(`INSERT INTO sos_events (user_id, booking_id, lat, lng) VALUES ($1,$2,$3,$4) RETURNING id`,
@@ -40,7 +40,7 @@ export class SafetyService {
         `INSERT INTO notifications (user_id, kind, title, body)
          SELECT ur.user_id,'SOS','SOS alert','SOS event ${e.rows[0].id} needs immediate attention'
            FROM user_roles ur WHERE ur.role='SUPPORT' AND ur.status='VERIFIED'`);
-      return { sosId: e.rows[0].id, contactsNotified: 0, guidance: EMERGENCY_GUIDANCE };
+      return { sosId: e.rows[0].id, contactsQueued: contacts.rows.length, contactsNotified: 0, guidance: EMERGENCY_GUIDANCE };
     });
   }
 

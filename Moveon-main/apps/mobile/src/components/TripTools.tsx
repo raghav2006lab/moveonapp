@@ -12,7 +12,7 @@ type Snapshot = {
 type Message = { id: number; body: string; mine: boolean };
 const report = (e: unknown) => Alert.alert('Request failed', e instanceof ApiError ? e.message : 'Please try again.');
 
-export function TripTools({ id, boarded }: { id: string; boarded: boolean }) {
+export function TripTools({ id, boarded, driver = false }: { id: string; boarded: boolean; driver?: boolean }) {
   const t = useTheme();
   const [snapshot, setSnapshot] = useState<Snapshot>();
   const [chat, setChat] = useState('');
@@ -28,7 +28,7 @@ export function TripTools({ id, boarded }: { id: string; boarded: boolean }) {
     let timer: ReturnType<typeof setTimeout>;
     async function refresh() {
       const [location, history] = await Promise.allSettled([
-        api<Snapshot>('/tracking/bookings/' + id),
+        driver ? Promise.resolve(undefined) : api<Snapshot>('/tracking/bookings/' + id),
         chat ? api<Message[]>('/chats/' + chat + '/messages') : Promise.resolve([] as Message[]),
       ]);
       if (!active) return;
@@ -39,7 +39,7 @@ export function TripTools({ id, boarded }: { id: string; boarded: boolean }) {
     }
     void refresh();
     return () => { active = false; clearTimeout(timer); };
-  }, [id, chat]));
+  }, [id, chat, driver]));
 
   async function sos() {
     setPending(true);
@@ -71,12 +71,14 @@ export function TripTools({ id, boarded }: { id: string; boarded: boolean }) {
       onPress={() => Alert.alert('Send SOS?', 'Shares your booking with MoveOn. This does not call emergency services.', [
         { text: 'Cancel' }, { text: 'Send SOS', style: 'destructive', onPress: sos },
       ])} />
+    {!driver && <>
     {!boarded && <Button title="Show pickup code" onPress={() => api<{ otp: string }>('/trips/' + id + '/otp')
       .then(r => Alert.alert('Pickup code · ' + r.otp, 'Share only when boarding the correct vehicle.')).catch(report)} />}
     <Text style={{ color: t.sub }}>{v ? (v.stale ? 'Last known position' : 'Vehicle update') + ' · ' + new Date(v.updatedAt).toLocaleTimeString()
       : !snapshot ? 'Location unavailable' : snapshot.tracking === 'ENDED' ? 'Tracking ended' : 'Waiting for driver location'}</Text>
     {v && <Button title="Open vehicle position in Maps" onPress={() => Linking.openURL('https://maps.google.com/?q=' + v.lat + ',' + v.lng).catch(report)} />}
     {snapshot?.eta && !v?.stale && <Text style={{ color: t.text }}>Estimated arrival in {Math.ceil(snapshot.eta.seconds / 60)} min</Text>}
+    </>}
     {!chat ? <Button title="Open ride chat" onPress={() => api<{ conversationId: string }>('/chats/bookings/' + id, { method: 'POST' })
       .then(r => setChat(r.conversationId)).catch(report)} /> : <>
       <Text style={{ color: t.sub }}>{offline ? 'Chat unavailable · retrying' : 'Recent messages'}</Text>
