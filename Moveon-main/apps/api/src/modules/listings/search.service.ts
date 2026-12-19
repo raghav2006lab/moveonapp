@@ -1,0 +1,97 @@
+import { BadRequestException, Inject, Injectable } from '@nestjs/common';
+import { Pool } from 'pg';
+import { PG_POOL } from '../../db/db.module';
+
+export interface SearchParams {
+  category?: string;
+  fromLat: number; fromLng: number; toLat: number; toLng: number;
+  radiusKm?: number;
+  date?: string;           // YYYY-MM-DD (IST)
+  seats?: number;
+  sort?: 'best' | 'price' | 'earliest' | 'rating' | 'detour';
+  maxPrice?: number;       // paise
+  minRating?: number;
+  verifiedOnly?: boolean;
+  limit?: number;
+}
+
+const SORT_SQL: Record<string, string> = {
+  best: '(pickup_km + drop_km) * 2 + EXTRACT(EPOCH FROM (departs_at - now())) / 3600.0 * 0.05 ASC',
+  price: 'price_per_seat ASC, departs_at ASC',
+  earliest: 'departs_at ASC',
+  rating: 'rating DESC NULLS LAST, departs_at ASC',
+  detour: '(pickup_km + drop_km) ASC, departs_at ASC',
+};
+
+@Injectable()
+export class SearchService {
+  constructor(@Inject(PG_POOL) private pool: Pool) {}
+
+  /**
+   * Returns REAL inventory only (SCHEDULED, future, category enabled in city, not blocked).
+   * Demo listings are flagged isDemo so the UI can label them.
+   */
+  async search(userId: string, p: SearchParams) {
+    for (const k of ['fromLat', 'fromLng', 'toLat', 'toLng'] as const)
+      if (!Number.isFinite(p[k])) throw new BadRequestException(`${k} is required`);
+    const radius = Math.min(Math.max(p.radiusKm ?? 10, 1), 50);
+    const seats = Math.min(Math.max(p.seats ?? 1, 1), 10);
+    const sort = SORT_SQL[p.sort ?? 'best'] ? (p.sort ?? 'best') : 'best';
+    const limit = Math.min(Math.max(p.limit ?? 30, 1), 100);
+
+    const args: unknown[] = [p.fromLat, p.fromLng, p.toLat, p.toLng, userId];
+    const where: string[] = [];
+    if (p.category) { args.push(p.category); where.push(`category = $${args.length}::category`); }
+    if (p.date) {
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(p.date)) throw new BadRequestException('date must be YYYY-MM-DD');
+      args.push(p.date);
+      where.push(`departs_at >= (($${args.length}::date)::timestamp AT TIME ZONE 'Asia/Kolkata') AND departs_at < ((($${args.length}::date + 1)::timestamp) AT TIME ZONE 'Asia/Kolkata')`);
+    }
+    if (Number.isFinite(p.maxPrice)) { args.push(p.maxPrice); where.push(`price_per_seat <= $${args.length}`); }
+    if (Number.isFinite(p.minRating)) { args.push(p.minRating); where.push(`rating >= $${args.length}`); }
+    if (p.verifiedOnly) where.push('verified = TRUE');
+    args.push(radius); const rIdx = args.length;
+    args.push(seats); const sIdx = args.length;
+    args.push(limit); const lIdx = args.length;
+
+    const sql = `
+      WITH base AS (
+        SELECT l.id, l.category, l.origin_name, l.dest_name, l.departs_at, l.total_seats, l.price_per_seat,
+               l.allows_full_vehicle, l.is_demo, l.preferences,
+               haversine_km($1,$2,l.origin_lat,l.origin_lng) AS pickup_km,
+               haversine_km($3,$4,l.dest_lat,l.dest_lng) AS drop_km,
+               COALESCE(l.publisher_id, bo.owner_user_id) AS owner_id,
+               CASE WHEN l.category = 'BUS'
+                 THEN (SELECT count(*) FROM seats s WHERE s.listing_id=l.id AND (s.state='AVAILABLE' OR (s.state='LOCKED' AND s.locked_until < now())))::int
+                 ELSE l.total_seats - COALESCE((SELECT sum(b.seats_count) FROM bookings b WHERE b.listing_id=l.id
+                        AND b.booking_status IN ('REQUESTED','CONFIRMED') AND b.payment_status IN ('PENDING','SUCCESS')),0)::int
+               END AS available_seats,
+               l.city_id
+          FROM listings l LEFT JOIN bus_operators bo ON bo.id = l.operator_id
+         WHERE l.trip_status='SCHEDULED' AND l.departs_at > now()
+      ), enriched AS (
+        SELECT b.*,
+               (SELECT round(avg(r.rating)::numeric,2)::float8 FROM reviews r WHERE r.reviewee_id=b.owner_id) AS rating,
+               EXISTS (SELECT 1 FROM user_roles ur WHERE ur.user_id=b.owner_id AND ur.status='VERIFIED' AND ur.role::text =
+                  CASE b.category WHEN 'CAR_POOL' THEN 'CARPOOL_PUBLISHER' WHEN 'TAXI' THEN 'TAXI_DRIVER'
+                       WHEN 'BIKE_POOL' THEN 'BIKE_PUBLISHER' WHEN 'BUS' THEN 'BUS_OPERATOR' ELSE 'CARPOOL_PUBLISHER' END) AS verified
+          FROM base b
+         WHERE b.owner_id <> $5
+           AND NOT EXISTS (SELECT 1 FROM user_blocks ub WHERE (ub.blocker_id=$5 AND ub.blocked_id=b.owner_id) OR (ub.blocker_id=b.owner_id AND ub.blocked_id=$5))
+           AND (b.city_id IS NULL OR EXISTS (SELECT 1 FROM city_categories cc WHERE cc.city_id=b.city_id AND cc.category=b.category AND cc.enabled))
+      )
+      SELECT id, category, origin_name, dest_name, departs_at, price_per_seat, available_seats, allows_full_vehicle,
+             is_demo, rating, verified, round(pickup_km::numeric,1)::float8 AS pickup_km, round(drop_km::numeric,1)::float8 AS drop_km
+        FROM enriched
+       WHERE pickup_km <= $${rIdx} AND drop_km <= $${rIdx} AND available_seats >= $${sIdx}
+         ${where.length ? 'AND ' + where.join(' AND ') : ''}
+       ORDER BY ${SORT_SQL[sort]}
+       LIMIT $${lIdx}`;
+    const { rows } = await this.pool.query(sql, args);
+    return rows.map((r) => ({
+      listingId: r.id, category: r.category, origin: r.origin_name, destination: r.dest_name, departsAt: r.departs_at,
+      pricePerSeat: Number(r.price_per_seat), availableSeats: r.available_seats, allowsFullVehicle: r.allows_full_vehicle,
+      rating: r.rating, verified: r.verified, pickupDistanceKm: r.pickup_km, dropDistanceKm: r.drop_km, isDemo: r.is_demo,
+    }));
+  }
+}

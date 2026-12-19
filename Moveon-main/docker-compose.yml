@@ -1,0 +1,16 @@
+services:
+  postgres:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: moveon
+      POSTGRES_PASSWORD: moveon
+      POSTGRES_DB: moveon
+    ports: ["5432:5432"]
+    volumes:
+      # Schema is applied only by migrate.ts, which records what it has run.
+      - pgdata:/var/lib/postgresql/data
+  redis:
+    image: redis:7
+    ports: ["6379:6379"]
+volumes:
+  pgdata:

@@ -1,0 +1,21 @@
+# Move this file to .github/workflows/ci.yml (the connector lacked permission to write workflow files).
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - run: npm install
+      - name: Fee & cashback engine tests
+        run: npm test --workspace @moveon/shared
+      - name: Build API
+        run: npm run build --workspace @moveon/api

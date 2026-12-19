@@ -1,0 +1,33 @@
+import { Body, Controller, Get, Post, Query, UseGuards } from '@nestjs/common';
+import { ListingsService, PublishListingDto } from './listings.service';
+import { SearchService, SearchParams } from './search.service';
+import { JwtAuthGuard, CurrentUser } from '../auth/guards';
+import { JwtPayload } from '../auth/jwt';
+
+const num = (v?: string) => (v === undefined || v === '' ? undefined : Number(v));
+
+@Controller()
+@UseGuards(JwtAuthGuard)
+export class ListingsController {
+  constructor(private listings: ListingsService, private search: SearchService) {}
+
+  @Post('listings')
+  publish(@CurrentUser() u: JwtPayload, @Body() dto: PublishListingDto) {
+    return this.listings.publish(u.sub, dto);
+  }
+
+  @Get('listings/fee-preview')
+  feePreview(@Query() q: Record<string, string>) {
+    return this.listings.feePreview(q.category as any, Number(q.amount), Number(q.seats ?? 1), q.cityId, q.vehicleType, q.operatorId);
+  }
+
+  @Get('search')
+  find(@CurrentUser() u: JwtPayload, @Query() q: Record<string, string>) {
+    const params: SearchParams = {
+      category: q.category, fromLat: Number(q.fromLat), fromLng: Number(q.fromLng), toLat: Number(q.toLat), toLng: Number(q.toLng),
+      radiusKm: num(q.radiusKm), date: q.date, seats: num(q.seats), sort: q.sort as any,
+      maxPrice: num(q.maxPrice), minRating: num(q.minRating), verifiedOnly: q.verifiedOnly === 'true', limit: num(q.limit),
+    };
+    return this.search.search(u.sub, params);
+  }
+}

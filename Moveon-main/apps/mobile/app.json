@@ -1,0 +1,12 @@
+{
+  "expo": {
+    "name": "MoveOn",
+    "slug": "moveon",
+    "version": "0.1.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "automatic",
+    "splash": { "backgroundColor": "#10172B" },
+    "ios": { "supportsTablet": true, "bundleIdentifier": "com.moveon.app" },
+    "android": { "package": "com.moveon.app" }
+  }
+}

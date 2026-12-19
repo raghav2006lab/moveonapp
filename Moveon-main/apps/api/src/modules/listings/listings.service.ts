@@ -1,0 +1,144 @@
+import { BadRequestException, ConflictException, ForbiddenException, Inject, Injectable, NotFoundException } from '@nestjs/common';
+import { Pool } from 'pg';
+import { Category, FeeRule, previewPlatformFee, DEFAULT_FEE_RULES } from '@moveon/shared';
+import { PG_POOL } from '../../db/db.module';
+import { withTransaction } from '../../db/tx';
+import { PlatformFeesService } from '../platform-fees/platform-fees.service';
+
+export interface Place { name: string; lat: number; lng: number }
+export interface PublishListingDto {
+  category: Category;
+  cityId: string;           // required: the city ban check cannot be skipped by leaving it out
+  vehicleId?: string;       // required for all except BUS
+  operatorId?: string;      // required for BUS
+  origin: Place;
+  dest: Place;
+  departsAt: string;        // ISO
+  totalSeats: number;
+  pricePerSeat: number;     // integer paise
+  allowsFullVehicle?: boolean;
+  recurrenceRule?: string;  // OFFICE_COMMUTE
+  groupId?: string;
+  preferences?: Record<string, unknown>;
+  stops?: Place[];
+  seatLabels?: string[];    // BUS only: one label per seat
+}
+
+/** Which VERIFIED role is needed to publish each category. */
+const ROLE_FOR: Record<Category, string> = {
+  CAR_POOL: 'CARPOOL_PUBLISHER',
+  TAXI: 'TAXI_DRIVER',
+  BIKE_POOL: 'BIKE_PUBLISHER',
+  BUS: 'BUS_OPERATOR',
+  OFFICE_COMMUTE: 'CARPOOL_PUBLISHER',
+};
+
+// Anti-"disguised taxi" guard for private cost-sharing categories. Configurable; needs legal review per state.
+const COST_SHARE_MAX_PAISE_PER_KM = Number(process.env.COST_SHARE_MAX_PAISE_PER_KM ?? 1200); // INR 12 / km per seat
+const MAX_PRIVATE_LISTINGS_PER_DAY = Number(process.env.MAX_PRIVATE_LISTINGS_PER_DAY ?? 6);
+const ROAD_FACTOR = 1.3;
+
+// Anti-abuse: a listing needs a real, payable price. A free or Re.1 listing lets two accounts farm the welcome cashback.
+// Default INR 10; the database refuses anything under INR 1 regardless of this setting.
+const MIN_PRICE_PER_SEAT_PAISE = Math.max(100, Number(process.env.MIN_PRICE_PER_SEAT_PAISE ?? 1000));
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+const validPlace = (p?: Place) => !!p && typeof p.name === 'string' && p.name.length > 0 &&
+  Number.isFinite(p.lat) && p.lat >= -90 && p.lat <= 90 && Number.isFinite(p.lng) && p.lng >= -180 && p.lng <= 180;
+
+function km(a: Place, b: Place) {
+  const r = (d: number) => (d * Math.PI) / 180;
+  const h = Math.sin(r(b.lat - a.lat) / 2) ** 2 + Math.cos(r(a.lat)) * Math.cos(r(b.lat)) * Math.sin(r(b.lng - a.lng) / 2) ** 2;
+  return 6371 * 2 * Math.asin(Math.sqrt(h));
+}
+
+@Injectable()
+export class ListingsService {
+  constructor(@Inject(PG_POOL) private pool: Pool, private fees: PlatformFeesService) {}
+
+  async publish(userId: string, dto: PublishListingDto) {
+    if (!ROLE_FOR[dto?.category]) throw new BadRequestException('Unknown category');
+    if (!validPlace(dto.origin) || !validPlace(dto.dest)) throw new BadRequestException('Valid origin and destination are required');
+    if (!Number.isInteger(dto.totalSeats) || dto.totalSeats < 1 || dto.totalSeats > 60) throw new BadRequestException('Invalid seat count');
+    if (typeof dto.cityId !== 'string' || !UUID_RE.test(dto.cityId)) throw new BadRequestException('cityId is required');
+    if (!Number.isInteger(dto.pricePerSeat) || dto.pricePerSeat < MIN_PRICE_PER_SEAT_PAISE)
+      throw new BadRequestException(`pricePerSeat must be integer paise, at least ₹${(MIN_PRICE_PER_SEAT_PAISE / 100).toFixed(0)}`);
+    const departs = new Date(dto.departsAt);
+    if (isNaN(+departs) || departs <= new Date() || +departs > Date.now() + 90 * 864e5) throw new BadRequestException('departsAt must be in the future (within 90 days)');
+    const distanceKm = km(dto.origin, dto.dest) * ROAD_FACTOR;
+
+    return withTransaction(this.pool, async (c) => {
+      // 1. Publisher must hold the VERIFIED role for this category (checked in DB, not from the token).
+      const role = await c.query(`SELECT 1 FROM user_roles WHERE user_id=$1 AND role=$2 AND status='VERIFIED'`, [userId, ROLE_FOR[dto.category]]);
+      if (!role.rowCount) throw new ForbiddenException('Verification for this category is not complete');
+
+      // 2. The city is mandatory and must have the category enabled (e.g. bike pool off where it is not allowed).
+      //    Leaving cityId out used to skip this check entirely.
+      const cc = await c.query(`SELECT enabled FROM city_categories WHERE city_id=$1 AND category=$2`, [dto.cityId, dto.category]);
+      if (!cc.rows[0]?.enabled) throw new ForbiddenException('This category is not available in this city');
+
+      let vehicleType: string | undefined; let operatorId: string | undefined;
+      if (dto.category === 'BUS') {
+        if (!dto.operatorId) throw new BadRequestException('operatorId required');
+        const op = await c.query(`SELECT id FROM bus_operators WHERE id=$1 AND owner_user_id=$2 AND status='VERIFIED'`, [dto.operatorId, userId]);
+        if (!op.rowCount) throw new ForbiddenException('Operator not verified or not yours');
+        if (!dto.seatLabels || dto.seatLabels.length !== dto.totalSeats || new Set(dto.seatLabels).size !== dto.totalSeats)
+          throw new BadRequestException('seatLabels must be unique and match totalSeats');
+        operatorId = dto.operatorId;
+      } else {
+        if (!dto.vehicleId) throw new BadRequestException('vehicleId required');
+        const v = await c.query(`SELECT vehicle_type, is_commercial, seats, status FROM vehicles WHERE id=$1 AND owner_id=$2`, [dto.vehicleId, userId]);
+        const veh = v.rows[0];
+        if (!veh) throw new NotFoundException('Vehicle not found');
+        if (veh.status !== 'VERIFIED') throw new ForbiddenException('Vehicle is not verified');
+        // Separation: personal categories only with private vehicles; taxi only with commercial vehicles.
+        if (dto.category === 'TAXI' && !veh.is_commercial) throw new ForbiddenException('Taxi requires a commercial vehicle');
+        if (dto.category !== 'TAXI' && veh.is_commercial) throw new ForbiddenException('Commercial vehicles cannot be used for private cost-sharing');
+        const max = dto.category === 'BIKE_POOL' ? 1 : Math.max(1, veh.seats - 1);
+        if (dto.totalSeats > max) throw new BadRequestException(`Maximum ${max} passenger seat(s) for this vehicle`);
+        vehicleType = veh.vehicle_type;
+
+        if (dto.category !== 'TAXI') {
+          const cap = Math.round(COST_SHARE_MAX_PAISE_PER_KM * distanceKm);
+          if (dto.pricePerSeat > cap)
+            throw new BadRequestException(`Contribution exceeds the cost-sharing limit for this distance (max ₹${(cap / 100).toFixed(0)} per seat). Private carpool is cost-sharing, not a taxi service.`);
+          const today = await c.query(
+            `SELECT count(*)::int AS n FROM listings WHERE publisher_id=$1 AND created_at::date = now()::date AND category <> 'TAXI'`, [userId]);
+          if (today.rows[0].n >= MAX_PRIVATE_LISTINGS_PER_DAY) throw new ConflictException('Daily listing limit reached for private journeys');
+        }
+      }
+
+      // 3. A fee rule must resolve (BUS has no default: operator-specific rule is mandatory).
+      await this.fees.resolveRule(c, { category: dto.category, cityId: dto.cityId, vehicleType, operatorId });
+
+      const l = await c.query(
+        `INSERT INTO listings (category, publisher_id, operator_id, vehicle_id, city_id, origin_name, origin_lat, origin_lng,
+           dest_name, dest_lat, dest_lng, departs_at, total_seats, price_per_seat, allows_full_vehicle, recurrence_rule, group_id, preferences)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18) RETURNING id`,
+        [dto.category, dto.category === 'BUS' ? null : userId, operatorId ?? null, dto.vehicleId ?? null, dto.cityId,
+         dto.origin.name, dto.origin.lat, dto.origin.lng, dto.dest.name, dto.dest.lat, dto.dest.lng, departs,
+         dto.totalSeats, dto.pricePerSeat, !!dto.allowsFullVehicle, dto.recurrenceRule ?? null, dto.groupId ?? null, JSON.stringify(dto.preferences ?? {})]);
+      const id: string = l.rows[0].id;
+
+      let seq = 0;
+      for (const s of dto.stops ?? []) {
+        if (!validPlace(s)) throw new BadRequestException('Invalid stop');
+        await c.query(`INSERT INTO listing_stops (listing_id, seq, name, lat, lng) VALUES ($1,$2,$3,$4,$5)`, [id, ++seq, s.name, s.lat, s.lng]);
+      }
+      if (dto.category === 'BUS') {
+        for (const label of dto.seatLabels!) await c.query(`INSERT INTO seats (listing_id, seat_label) VALUES ($1,$2)`, [id, label]);
+      }
+      return { listingId: id };
+    });
+  }
+
+  /** Pre-publish fee preview. Mirrors what will apply on completion. */
+  async feePreview(category: Category, amount: number, seats: number, cityId?: string, vehicleType?: string, operatorId?: string) {
+    if (!Number.isInteger(amount) || amount < 0 || !Number.isInteger(seats) || seats < 1) throw new BadRequestException('Invalid amount or seats');
+    let rule: FeeRule;
+    const c = await this.pool.connect();
+    try { rule = await this.fees.resolveRule(c, { category, cityId, vehicleType, operatorId }); } finally { c.release(); }
+    const r = previewPlatformFee({ category, rule, amount, seats });
+    return { listedAmount: amount, platformFee: r.platformFee, youReceive: r.publisherReceives, rule };
+  }
+}

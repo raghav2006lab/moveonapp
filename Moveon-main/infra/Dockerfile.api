@@ -1,0 +1,18 @@
+FROM node:20-alpine AS build
+WORKDIR /app
+COPY package.json tsconfig.base.json ./
+COPY packages ./packages
+COPY apps/api ./apps/api
+RUN npm install --workspaces --include-workspace-root
+# Node cannot require TypeScript, so compile the shared package and point this image at the output.
+# Done only here: local dev and the apps keep using the source.
+RUN npx tsc -p packages/shared/tsconfig.json --outDir packages/shared/dist \
+ && npm pkg set main=dist/index.js --workspace @moveon/shared
+RUN npm run build --workspace @moveon/api
+
+FROM node:20-alpine
+WORKDIR /app
+ENV NODE_ENV=production
+COPY --from=build /app /app
+EXPOSE 3000
+CMD ["node", "apps/api/dist/apps/api/src/main.js"]
