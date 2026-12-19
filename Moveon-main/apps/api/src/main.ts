@@ -7,7 +7,7 @@ async function bootstrap() {
   // rawBody is required to verify payment-gateway webhook signatures.
   const app = await NestFactory.create(AppModule, { rawBody: true });
   app.useGlobalFilters(new AppExceptionFilter());
-  app.enableCors();
+  app.enableCors({ origin: process.env.ADMIN_ORIGIN || process.env.NODE_ENV !== 'production' });
   await app.listen(process.env.PORT ?? 3000);
 }
 bootstrap();

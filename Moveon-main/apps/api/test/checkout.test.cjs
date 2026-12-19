@@ -98,3 +98,19 @@ test('private S3 upload policy limits file size, encryption and key', async () =
   assert.equal(fields.key,'docs/test/file');
   assert.equal(fields['x-amz-server-side-encryption'],'AES256');
 });
+
+test('production checks flag test mode and missing worker without printing credentials', () => {
+  const {missingConfiguration} = require('../dist/apps/api/src/readiness');
+  const issues = missingConfiguration({ RAZORPAY_KEY_ID: 'rzp_test_example', JWT_SECRET: 'fixture' });
+  assert.ok(issues.includes('RAZORPAY_KEY_ID'));
+  assert.ok(issues.includes('OUTBOX_WORKER'));
+  assert.ok(issues.includes('JWT_SECRET'));
+  assert.ok(!JSON.stringify(issues).includes('fixture'));
+});
+
+test('readiness fails when migrations are missing and succeeds when present', async () => {
+  const {HealthController} = require('../dist/apps/api/src/health.controller');
+  const health = new HealthController({query:async()=>({rowCount:0})});
+  await assert.rejects(health.ready(), /migrations pending/);
+  assert.deepEqual(await new HealthController({query:async()=>({rowCount:1})}).ready(),{status:'ready'});
+});

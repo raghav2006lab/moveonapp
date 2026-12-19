@@ -1,0 +1,8 @@
+/android/
+/ios/
+*.jks
+*.keystore
+*.p8
+*.p12
+*.mobileprovision
+credentials.json
