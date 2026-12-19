@@ -1,0 +1,44 @@
+name: MoveOn Android preview
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/moveon-preview.yml'
+permissions:
+  contents: read
+jobs:
+  preview:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: Moveon-main
+    env:
+      EXPO_NO_TELEMETRY: '1'
+      EXPO_PUBLIC_API_URL: ${{ vars.MOVEON_PREVIEW_API_URL }}
+      EXPO_PUBLIC_RAZORPAY_LIVE: 'false'
+      EXPO_PUBLIC_RAZORPAY_KEY_ID: ${{ vars.MOVEON_TEST_KEY_ID }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - run: npm install --no-audit --no-fund
+      - run: npm test && npm run lint
+      - run: npx expo prebuild --platform android --no-install
+        working-directory: Moveon-main/apps/mobile
+      - run: ./gradlew :app:assembleRelease --no-daemon
+        working-directory: Moveon-main/apps/mobile/android
+        env:
+          NODE_ENV: production
+      - uses: actions/upload-artifact@v4
+        with:
+          name: moveon-preview-test-signature
+          path: Moveon-main/apps/mobile/android/app/build/outputs/apk/release/*.apk
+          if-no-files-found: error
+          retention-days: 7
