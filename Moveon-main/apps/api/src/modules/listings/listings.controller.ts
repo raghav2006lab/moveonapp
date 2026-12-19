@@ -11,6 +11,11 @@ const num = (v?: string) => (v === undefined || v === '' ? undefined : Number(v)
 export class ListingsController {
   constructor(private listings: ListingsService, private search: SearchService) {}
 
+  @Get('listings/options')
+  options(@CurrentUser() u: JwtPayload) {
+    return this.listings.options(u.sub);
+  }
+
   @Post('listings')
   publish(@CurrentUser() u: JwtPayload, @Body() dto: PublishListingDto) {
     return this.listings.publish(u.sub, dto);

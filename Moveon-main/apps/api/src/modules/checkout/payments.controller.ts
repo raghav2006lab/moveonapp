@@ -22,7 +22,9 @@ export class PaymentsController {
     const secret = process.env.PAYMENT_WEBHOOK_SECRET;
     if (!secret) throw new InternalServerErrorException('Webhook not configured');
     const raw: Buffer | undefined = req.rawBody;
-    if (!raw || !sig) throw new UnauthorizedException();
+    const razor = !!process.env.RAZORPAY_KEY_ID;
+    if (razor) sig = req.headers['x-razorpay-signature'];
+    if (!raw || typeof sig !== 'string' || !sig) throw new UnauthorizedException();
 
     const expected = createHmac('sha256', secret).update(raw).digest('hex');
     const a = Buffer.from(expected); const b = Buffer.from(sig);
@@ -31,6 +33,13 @@ export class PaymentsController {
     let evt: { event: string; orderId: string; paymentId?: string; amount?: number };
     try { evt = JSON.parse(raw.toString()); } catch { throw new BadRequestException('Invalid JSON'); }
 
+    if (razor) {
+      if (evt.event !== 'payment.captured') return { ok: true };
+      const entity = JSON.parse(raw.toString()).payload?.payment?.entity;
+      if (!entity?.order_id || !entity.id || entity.currency !== 'INR' || entity.status !== 'captured' || !Number.isSafeInteger(entity.amount))
+        throw new BadRequestException('Invalid capture');
+      evt = { event: evt.event, orderId: entity.order_id, paymentId: entity.id, amount: entity.amount };
+    }
     const p = await this.pool.query(`SELECT id, booking_id, amount, status FROM payments WHERE gateway_order_id=$1`, [evt.orderId]);
     const pay = p.rows[0];
     if (!pay) { this.log.warn(`Unknown order ${evt.orderId}`); return { ok: true }; } // ack so gateway stops retrying

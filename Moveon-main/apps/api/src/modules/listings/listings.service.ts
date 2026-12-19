@@ -56,6 +56,16 @@ function km(a: Place, b: Place) {
 export class ListingsService {
   constructor(@Inject(PG_POOL) private pool: Pool, private fees: PlatformFeesService) {}
 
+  async options(userId: string) {
+    const cities = await this.pool.query(
+      `SELECT c.id, c.name, c.state, cc.category FROM cities c JOIN city_categories cc ON cc.city_id=c.id
+       WHERE c.active AND cc.enabled ORDER BY c.name`);
+    const vehicles = await this.pool.query(
+      `SELECT id, registration_number AS label, is_commercial AS commercial FROM vehicles
+       WHERE owner_id=$1 AND status='VERIFIED' ORDER BY registration_number`, [userId]);
+    return { cities: cities.rows, vehicles: vehicles.rows };
+  }
+
   async publish(userId: string, dto: PublishListingDto) {
     if (!ROLE_FOR[dto?.category]) throw new BadRequestException('Unknown category');
     if (!validPlace(dto.origin) || !validPlace(dto.dest)) throw new BadRequestException('Valid origin and destination are required');

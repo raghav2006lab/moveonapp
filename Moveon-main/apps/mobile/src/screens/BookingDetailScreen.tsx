@@ -1,3 +1,4 @@
+import { TripTools } from '../components/TripTools';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Alert, Pressable, ScrollView, Text, View } from 'react-native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
@@ -40,7 +41,7 @@ export function BookingDetailScreen({ route }: NativeStackScreenProps<RootStackP
 
   const pay = useCallback(async (order: string, amountPaise: number) => {
     const outcome = await paymentLauncher.pay({ bookingId, orderId: order, amountPaise });
-    if (outcome === 'PAID') { setNote('Payment sent. Waiting for the server to confirm it\u2026'); setPolls(0); setWaiting(true); }
+    if (outcome === 'SUBMITTED') { setNote('Payment sent. Waiting for the server to confirm it\u2026'); setPolls(0); setWaiting(true); }
     else if (outcome === 'CANCELLED') setNote('Payment cancelled. Your seat is held for a short time.');
     else if (outcome === 'FAILED') setNote('The payment did not go through. You can try again.');
     else setNote('Payments are not connected yet, so this booking cannot be paid. Your seat is held for a short time.');
@@ -51,13 +52,13 @@ export function BookingDetailScreen({ route }: NativeStackScreenProps<RootStackP
   useEffect(() => { // a fresh booking opens straight into payment, once
     if (started.current || !orderId || payable === undefined) return;
     started.current = true;
-    void pay(orderId, payable);
+    setBusy(true); void pay(orderId, payable).finally(() => setBusy(false));
   }, [orderId, payable, pay]);
 
   useEffect(() => { // wait for the server's own confirmation
     if (!waiting) return;
     if (b && (b.paymentStatus === 'SUCCESS' || b.bookingStatus !== 'REQUESTED')) { setWaiting(false); setNote(null); return; }
-    if (polls >= POLL_MAX) { setWaiting(false); setNote('Still waiting for confirmation. If money was taken it will be confirmed or refunded automatically. Check again in a few minutes.'); return; }
+    if (polls >= POLL_MAX) { setWaiting(false); setNote('Still waiting for confirmation. Check your booking before trying again.'); return; }
     const id = setTimeout(() => { setPolls((p) => p + 1); void load(); }, POLL_MS);
     return () => clearTimeout(id);
   }, [waiting, polls, b, load]);
@@ -101,6 +102,7 @@ export function BookingDetailScreen({ route }: NativeStackScreenProps<RootStackP
         {b.bookingStatus === 'CONFIRMED' ? <Text style={{ color: t.sub, fontSize: 12 }}>Being paid does not mean the journey is done. It is completed after the driver ends the trip.</Text> : null}
       </View>
 
+      {b.bookingStatus === "CONFIRMED" && <TripTools key={bookingId} id={bookingId} boarded={b.boarded} />}
       <FeeBreakdown title="Amount" rows={[
         { label: 'Ticket', amountPaise: b.basePaise },
         ...(b.cashbackPaise > 0 ? [{ label: 'Cashback used', amountPaise: b.cashbackPaise, negative: true }] : []),
@@ -120,7 +122,7 @@ export function BookingDetailScreen({ route }: NativeStackScreenProps<RootStackP
       ) : null}
 
       {cancellable ? (
-        <Pressable onPress={cancel} disabled={busy} accessibilityRole="button" style={{ minHeight: 48, borderRadius: 14, borderWidth: 1, borderColor: t.border, alignItems: 'center', justifyContent: 'center' }}>
+        <Pressable onPress={cancel} disabled={busy || waiting} accessibilityRole="button" style={{ minHeight: 48, borderRadius: 14, borderWidth: 1, borderColor: t.border, alignItems: 'center', justifyContent: 'center' }}>
           <Text style={{ color: t.text, fontWeight: '700' }}>Cancel booking</Text>
         </Pressable>
       ) : null}

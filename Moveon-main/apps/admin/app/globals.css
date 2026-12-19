@@ -19,3 +19,8 @@ th { color:var(--slate); font-weight:600; font-size:13px; }
 .on { background:var(--mint); color:#065f46; }
 .off { background:#fde2e4; color:#9b1c2c; }
 .note { color:var(--slate); font-size:13px; }
+input, button { border:1px solid var(--border); border-radius:10px; padding:12px; margin:8px 4px; font:inherit; }
+button { background:var(--indigo); color:white; cursor:pointer; }
+button:disabled { opacity:.6; }
+[role=alert] { color:#9b1c2c; }
+@media(max-width:720px) { body { display:block; } aside { width:auto; } aside nav { flex-direction:row; overflow:auto; white-space:nowrap; } main { padding:16px; overflow:auto; } }

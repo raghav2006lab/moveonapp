@@ -1,23 +1,21 @@
-export type PaymentOutcome = 'PAID' | 'FAILED' | 'CANCELLED' | 'NOT_CONFIGURED';
+export type PaymentOutcome = 'SUBMITTED' | 'FAILED' | 'CANCELLED' | 'NOT_CONFIGURED';
+export interface PaymentRequest { bookingId: string; orderId: string; amountPaise: number }
 
-export interface PaymentRequest {
-  bookingId: string;
-  orderId: string;
-  amountPaise: number;
-}
-
-export interface PaymentLauncher {
-  pay(req: PaymentRequest): Promise<PaymentOutcome>;
-}
-
-/**
- * API SLOT: payment gateway.
- * Write a launcher that opens the gateway's payment screen for `orderId` (UPI, cards, net banking) and returns the outcome.
- * PAID only means the gateway app finished. The server confirms the money through its own signed callback,
- * and the booking screen waits for that. Never mark a booking as paid from the phone.
- */
-export const paymentLauncher: PaymentLauncher = {
-  async pay() {
-    return 'NOT_CONFIGURED';
+export const paymentLauncher = {
+  async pay(req: PaymentRequest): Promise<PaymentOutcome> {
+    const key = process.env.EXPO_PUBLIC_RAZORPAY_KEY_ID;
+    if (!key?.startsWith('rzp_test_') || !req.orderId.startsWith('order_')) return 'NOT_CONFIGURED';
+    try {
+      // Load only inside native builds with a configured test order.
+      const sdk = require('react-native-razorpay');
+      const checkout = sdk.default ?? sdk;
+      const result = await checkout.open({
+        key, order_id: req.orderId, amount: req.amountPaise, currency: 'INR',
+        name: 'MoveOn', description: 'Ride booking (test)', theme: { color: '#4338CA' },
+      });
+      return result?.razorpay_order_id === req.orderId ? 'SUBMITTED' : 'FAILED';
+    } catch (error) {
+      return (error as { code?: number })?.code === 2 ? 'CANCELLED' : 'FAILED';
+    }
   },
 };
