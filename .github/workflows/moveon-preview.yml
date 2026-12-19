@@ -32,7 +32,7 @@ jobs:
       - run: npm test && npm run lint
       - run: npx expo prebuild --platform android --no-install
         working-directory: Moveon-main/apps/mobile
-      - run: ./gradlew :app:assembleRelease --no-daemon
+      - run: ./gradlew :app:assembleRelease -Pandroid.kotlinVersion=1.9.24 --no-daemon
         working-directory: Moveon-main/apps/mobile/android
         env:
           NODE_ENV: production
