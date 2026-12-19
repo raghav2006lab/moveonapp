@@ -14,6 +14,7 @@ export function PublishScreen() {
   const t = useTheme();
   const insets = useSafeAreaInsets();
   const [cat, setCat] = useState<Exclude<CategoryKey, 'BUS'>>('CAR_POOL');
+  const [exclusive, setExclusive] = useState(false);
   const [amount, setAmount] = useState('600');
   const [seats, setSeats] = useState(1);
 
@@ -49,7 +50,7 @@ export function PublishScreen() {
       if (!origin || !target || origin.name === target.name) return Alert.alert('Choose two different supported cities');
       await api('/listings', { method: 'POST', body: {
         category: cat, cityId, vehicleId, origin, dest: target, departsAt: date.toISOString(),
-        totalSeats: seats, pricePerSeat: inr(Number(amount)),
+        allowsFullVehicle: cat === 'TAXI' && exclusive, totalSeats: seats, pricePerSeat: inr(Number(amount)),
       } });
       setPublished(true);
     } catch (e) { Alert.alert('Publication unconfirmed', e instanceof ApiError ? e.message : 'Check your listings before retrying.'); }
@@ -71,7 +72,7 @@ export function PublishScreen() {
 
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
         {publishable.map((c) => (
-          <Pressable key={c} onPress={() => { setCat(c); city(''); vehicle(''); setSeats(1); }} accessibilityRole="button" accessibilityState={{ selected: cat === c }}
+          <Pressable key={c} onPress={() => { setCat(c); setExclusive(false); city(''); vehicle(''); setSeats(1); }} accessibilityRole="button" accessibilityState={{ selected: cat === c }}
             style={{ paddingHorizontal: 14, height: 44, justifyContent: 'center', borderRadius: 999, backgroundColor: cat === c ? categoryMeta[c].color : t.surface, borderWidth: 1, borderColor: categoryMeta[c].color }}>
             <Text style={{ color: cat === c ? '#fff' : t.text, fontWeight: '600' }}>{categoryMeta[c].label}</Text>
           </Pressable>
@@ -104,6 +105,10 @@ export function PublishScreen() {
         </View>
       )}
 
+      {cat === 'TAXI' && <Pressable accessibilityRole="checkbox" accessibilityState={{checked:exclusive}}
+        onPress={() => setExclusive(!exclusive)} style={{padding:14,backgroundColor:t.surface,borderRadius:12}}>
+        <Text style={{color:t.text}}>{exclusive ? '☑' : '☐'} Allow whole-taxi booking at the combined seat price</Text>
+      </Pressable>}
       {preview && (
         <FeeBreakdown
           title="Estimated earnings if all seats sell"

@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, Text, View } from 'react-native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { palette, categoryMeta, useTheme } from '../theme';
-import { ApiError } from '../api/client';
+import { api, ApiError } from '../api/client';
 import { SeatMap, busSeats, createBooking } from '../api/bookings';
 import { SeatPicker } from '../components/SeatPicker';
 import { FeeBreakdown } from '../components/FeeBreakdown';
@@ -27,9 +27,21 @@ export function RideDetailScreen({ navigation, route }: NativeStackScreenProps<R
   const [error, setError] = useState<string | null>(null);
   const key = useRef(newKey());
 
-  const count = isBus ? labels.length : seats;
+  const [whole, setWhole] = useState(false);
+  const [balance, setBalance] = useState<number>();
+  const exclusive = ride.category === 'TAXI' && ride.allowsFullVehicle && ride.availableSeats === ride.totalSeats && ride.availableSeats <= 10;
+  const count = isBus ? labels.length : whole ? ride.availableSeats : seats;
+  const gross = count * ride.pricePerSeat;
+  const discount = useCashback ? Math.min(balance ?? 0, Math.max(0, gross - 100)) : 0;
+  useEffect(() => {
+    let mounted = true;
+    if (!ride.isDemo) api<{available:number}>('/wallet').then(w => {
+      if (mounted) setBalance(w.available);
+    }).catch(() => { /* Payment can proceed without wallet redemption. */ });
+    return () => { mounted = false; };
+  }, [ride.listingId, ride.isDemo]);
   // A new key for a changed order, so the server never replays an older, different one. Same order, same key: a retry is safe.
-  useEffect(() => { key.current = newKey(); }, [count, labels.join(','), useCashback]);
+  useEffect(() => { key.current = newKey(); }, [count, labels.join(','), whole, useCashback]);
 
   useEffect(() => {
     if (!isBus) return;
@@ -44,7 +56,7 @@ export function RideDetailScreen({ navigation, route }: NativeStackScreenProps<R
     if (busy || count < 1) return;
     setBusy(true); setError(null);
     try {
-      const r = await createBooking({ listingId: ride.listingId, seats: count, seatLabels: isBus ? labels : undefined, applyCashback: useCashback || undefined, idempotencyKey: key.current });
+      const r = await createBooking({ listingId: ride.listingId, seats: count, fullVehicle: whole || undefined, seatLabels: isBus ? labels : undefined, applyCashback: useCashback || undefined, idempotencyKey: key.current });
       navigation.replace('BookingDetail', { bookingId: r.bookingId, orderId: r.orderId, payable: r.payable });
     } catch (e) {
       setError(e instanceof ApiError ? e.message : 'Something went wrong. Please try again.');
@@ -62,7 +74,11 @@ export function RideDetailScreen({ navigation, route }: NativeStackScreenProps<R
         {ride.isDemo ? <Text style={{ color: palette.warningAmber }}>Demo data, not a real ride</Text> : null}
       </View>
 
-      {isBus ? (
+      {exclusive && <Pressable accessibilityRole="checkbox" accessibilityState={{checked:whole}} disabled={busy}
+        onPress={() => setWhole(!whole)} style={{padding:14,backgroundColor:t.surface,borderRadius:12}}>
+        <Text style={{color:t.text}}>{whole ? '☑' : '☐'} Book the whole taxi · {rupees(ride.pricePerSeat * ride.availableSeats)}</Text>
+      </Pressable>}
+      {whole ? <Text style={{color:t.text}}>All {count} passenger seats reserved for your group</Text> : isBus ? (
         <View style={{ gap: 8 }}>
           <Text style={{ color: t.text, fontSize: 16, fontWeight: '700' }}>Choose your seats (up to {MAX_SEATS})</Text>
           {map ? <SeatPicker map={map} selected={labels} max={MAX_SEATS} onToggle={toggle} /> : mapError ? <Text style={{ color: palette.errorCoral }}>{mapError}</Text> : <ActivityIndicator color={palette.deepIndigo} />}
@@ -80,16 +96,17 @@ export function RideDetailScreen({ navigation, route }: NativeStackScreenProps<R
 
       {count > 0 ? (
         <FeeBreakdown title="Your price" rows={[
-          { label: `${rupees(ride.pricePerSeat)} \u00d7 ${count} seat${count === 1 ? '' : 's'}`, amountPaise: ride.pricePerSeat * count, bold: true },
+          { label: `${rupees(ride.pricePerSeat)} \u00d7 ${count} seat${count === 1 ? '' : 's'}`, amountPaise: gross, bold: !discount },
+          ...(discount ? [{label:'Cashback',amountPaise:discount,negative:true},{label:'Estimated payment',amountPaise:gross-discount,bold:true}] : []),
         ]} />
       ) : null}
-      <Text style={{ color: t.sub, fontSize: 12 }}>This is the price you pay. No extra fee is added for you. The server works out the final amount when you book.</Text>
+      <Text style={{ color: t.sub, fontSize: 12 }}>Checkout confirms your final price and cashback. At least ₹1 is payable through the gateway.</Text>
 
-      <Pressable onPress={() => setUseCashback(!useCashback)} accessibilityRole="checkbox" accessibilityState={{ checked: useCashback }} style={{ minHeight: 48, flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+      <Pressable disabled={busy || !balance} onPress={() => setUseCashback(!useCashback)} accessibilityRole="checkbox" accessibilityState={{ checked: useCashback }} style={{ minHeight: 48, flexDirection: 'row', alignItems: 'center', gap: 12 }}>
         <View style={{ width: 24, height: 24, borderRadius: 6, borderWidth: 2, borderColor: palette.deepIndigo, backgroundColor: useCashback ? palette.deepIndigo : 'transparent', alignItems: 'center', justifyContent: 'center' }}>
           {useCashback ? <Text style={{ color: '#fff', fontWeight: '800' }}>{'\u2713'}</Text> : null}
         </View>
-        <Text style={{ color: t.text, flex: 1 }}>Use my cashback balance, if I have one</Text>
+        <Text style={{ color: t.text, flex: 1 }}>{balance === undefined ? 'Cashback balance unavailable' : 'Use cashback · ' + rupees(balance) + ' available'}</Text>
       </Pressable>
 
       {error ? <Text accessibilityLiveRegion="polite" style={{ color: palette.errorCoral }}>{error}</Text> : null}

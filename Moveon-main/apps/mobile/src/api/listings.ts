@@ -11,6 +11,7 @@ export interface Ride {
   departsAt: string;
   pricePerSeat: number;
   availableSeats: number;
+  totalSeats?: number;
   allowsFullVehicle: boolean;
   rating: number | null;
   verified: boolean;

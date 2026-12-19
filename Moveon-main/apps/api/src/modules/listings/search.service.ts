@@ -80,7 +80,7 @@ export class SearchService {
            AND NOT EXISTS (SELECT 1 FROM user_blocks ub WHERE (ub.blocker_id=$5 AND ub.blocked_id=b.owner_id) OR (ub.blocker_id=b.owner_id AND ub.blocked_id=$5))
            AND (b.city_id IS NULL OR EXISTS (SELECT 1 FROM city_categories cc WHERE cc.city_id=b.city_id AND cc.category=b.category AND cc.enabled))
       )
-      SELECT id, category, origin_name, dest_name, departs_at, price_per_seat, available_seats, allows_full_vehicle,
+      SELECT id, category, origin_name, dest_name, departs_at, total_seats, price_per_seat, available_seats, allows_full_vehicle,
              is_demo, rating, verified, round(pickup_km::numeric,1)::float8 AS pickup_km, round(drop_km::numeric,1)::float8 AS drop_km
         FROM enriched
        WHERE pickup_km <= $${rIdx} AND drop_km <= $${rIdx} AND available_seats >= $${sIdx}
@@ -90,7 +90,7 @@ export class SearchService {
     const { rows } = await this.pool.query(sql, args);
     return rows.map((r) => ({
       listingId: r.id, category: r.category, origin: r.origin_name, destination: r.dest_name, departsAt: r.departs_at,
-      pricePerSeat: Number(r.price_per_seat), availableSeats: r.available_seats, allowsFullVehicle: r.allows_full_vehicle,
+      pricePerSeat: Number(r.price_per_seat), totalSeats: r.total_seats, availableSeats: r.available_seats, allowsFullVehicle: r.allows_full_vehicle,
       rating: r.rating, verified: r.verified, pickupDistanceKm: r.pickup_km, dropDistanceKm: r.drop_km, isDemo: r.is_demo,
     }));
   }

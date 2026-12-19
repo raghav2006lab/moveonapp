@@ -31,7 +31,7 @@ export interface SeatCell { label: string; deck: 1 | 2; row: number; col: number
 export interface SeatMap { layout: SeatCell[] | null; seats: { label: string; state: 'AVAILABLE' | 'BOOKED' | 'UNAVAILABLE' }[] }
 
 /** The price is never sent: the server works it out from the listing. */
-export const createBooking = (b: { listingId: string; seats: number; seatLabels?: string[]; applyCashback?: boolean; idempotencyKey: string }) =>
+export const createBooking = (b: { listingId: string; seats: number; fullVehicle?: boolean; seatLabels?: string[]; applyCashback?: boolean; idempotencyKey: string }) =>
   api<NewBooking>('/checkout/bookings', { method: 'POST', body: b });
 export const retryPayment = (id: string) => api<{ bookingId: string; orderId: string }>(`/checkout/bookings/${id}/retry-payment`, { method: 'POST' });
 export const cancelBooking = (id: string) => api<{ cancelled: boolean; refundId: string | null }>(`/bookings/${id}/cancel`, { method: 'POST' });

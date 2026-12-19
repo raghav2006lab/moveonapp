@@ -130,4 +130,48 @@ require('node:test')('migrated database: settings, booking, driver tools and com
   await db.query("UPDATE disputes SET status='REJECTED',outcome='NO_REFUND'");
   assert.equal((await settlements.markPaid(driver, [item.id], 'test-ref')).amount, 19000);
   await assert.rejects(settlements.markPaid(driver, [item.id], 'test-ref'), /available/);
+
+  await db.query("INSERT INTO user_roles(user_id,role,status) VALUES($1,'TAXI_DRIVER','VERIFIED')", [driver]);
+  const taxi = (
+    await db.query(
+      "INSERT INTO vehicles(owner_id,vehicle_type,registration_number,seats,is_commercial,status) VALUES($1,'CAR','TAXI123',5,true,'VERIFIED') RETURNING id",
+      [driver],
+    )
+  ).rows[0];
+  await save('cities', { id: cities[0].id, category: 'TAXI', enabled: true });
+  const ride = await listings.publish(driver, {
+    category: 'TAXI',
+    vehicleId: taxi.id,
+    cityId: cities[0].id,
+    allowsFullVehicle: true,
+    origin: { name: 'Delhi', lat: 28.61, lng: 77.2 },
+    dest: { name: 'Chandigarh', lat: 30.73, lng: 76.78 },
+    totalSeats: 4,
+    pricePerSeat: 20000,
+    departsAt: new Date(Date.now() + 600000).toISOString(),
+  });
+  const search = new (load("listings/search.service").SearchService)(pool);
+  const [offer] = await search.search(rider,{category:"TAXI",fromLat:28.61,fromLng:77.2,toLat:30.73,toLng:76.78});
+  assert.equal(offer.totalSeats,4);
+  assert.equal(offer.availableSeats,4);
+  assert.equal(offer.allowsFullVehicle,true);
+  const taxiCheckout = new (load('checkout/checkout.service').CheckoutService)(
+    pool,
+    new (load('checkout/payment.gateway').DevPaymentGateway)(),
+    fees,
+    null,
+    wallet,
+  );
+  const order = await taxiCheckout.createBooking(rider, {
+    listingId: ride.listingId,
+    seats: 4,
+    fullVehicle: true,
+    applyCashback: true,
+    idempotencyKey: 'whole-taxi',
+  });
+  assert.equal(order.payable, 70000);
+  await assert.rejects(
+    checkout.createBooking(rider, { listingId: ride.listingId, seats: 1, idempotencyKey: 'extra-seat' }),
+    /Not enough seats/,
+  );
 });
