@@ -27,7 +27,7 @@ import { HealthController } from './health.controller';
 
 /**
  * Modular monolith: each module has clear boundaries so it can be extracted later.
- * The earlier modules/live module is replaced by tracking + chat and is intentionally not registered.
+ * Tracking and chat are registered separately.
  */
 @Module({
   imports: [
