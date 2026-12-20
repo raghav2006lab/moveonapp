@@ -1,3 +1,4 @@
+import { Community } from '../components/Community';
 import { DriverPanel } from '../components/DriverPanel';
 import React from 'react';
 import { useFocusEffect } from '@react-navigation/native';
@@ -40,6 +41,7 @@ export function ProfileScreen() {
       <Text style={{ color: t.text, fontSize: 24, fontWeight: '800' }}>Profile</Text>
       <Text style={{ color: t.sub, fontSize: 12 }}>{configured ? 'Connected to the MoveOn server' : 'Demo mode: sample data only, not connected to a server'}</Text>
       {configured && <DriverPanel />}
+      {configured && <Community />}
       <Text style={{ color: t.text, fontSize: 18, fontWeight: '700' }}>Cashback wallet</Text>
       {configured ? <Text style={{color:t.text}}>{error || (balance===undefined?'Loading…':rupees(balance)+' available')}</Text> : <CashbackBanner state="ELIGIBLE" />}
       <Text style={{ color: t.text, fontSize: 18, fontWeight: '700' }}>Verification</Text>

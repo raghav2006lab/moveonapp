@@ -1,3 +1,4 @@
+import { disableAlerts } from '../alerts';
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import * as SecureStore from 'expo-secure-store';
 import { api, ApiError, setToken, setUnauthorizedHandler } from '../api/client';
@@ -66,7 +67,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       try { await SecureStore.setItemAsync(KEY, t); } catch { /* still signed in for this session */ }
       setStatus('signedIn');
     },
-    signOut: clear,
+    signOut: async () => { try { await disableAlerts(); } catch { /* Allow offline logout. */ } await clear(); },
   }), [status, clear]);
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;

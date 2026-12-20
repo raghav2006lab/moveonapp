@@ -3,7 +3,7 @@ import { Pool } from 'pg';
 import { PG_POOL } from '../../db/db.module';
 import { requireUuid } from '../../common/uuid';
 
-const BASE = `SELECT b.id, b.category, b.seats_count, b.full_vehicle, b.booking_status, b.payment_status, b.base_amount, b.cashback_applied, b.payable,
+const BASE = `SELECT b.id,b.listing_id,l.origin_lat,l.origin_lng,l.dest_lat,l.dest_lng, b.category, b.seats_count, b.full_vehicle, b.booking_status, b.payment_status, b.base_amount, b.cashback_applied, b.payable,
                     b.pickup_verified_at IS NOT NULL AS boarded, l.origin_name, l.dest_name, l.departs_at, l.trip_status,
                     COALESCE(bo.company_name, ou.full_name, 'MoveOn partner') AS owner_name
                FROM bookings b JOIN listings l ON l.id=b.listing_id
@@ -35,7 +35,7 @@ export class MyBookingsService {
     const r = rows[0];
     if (!r) throw new NotFoundException('Booking not found');
     return {
-      ...summary(r), fullVehicle: r.full_vehicle, boarded: r.boarded, ownerName: r.owner_name,
+      ...summary(r), listingId:r.listing_id, from:{name:r.origin_name,lat:r.origin_lat,lng:r.origin_lng}, to:{name:r.dest_name,lat:r.dest_lat,lng:r.dest_lng}, fullVehicle: r.full_vehicle, boarded: r.boarded, ownerName: r.owner_name,
       seatLabels: r.seat_labels as string[], refund: r.refund ? { status: r.refund.status, amountPaise: Number(r.refund.amountPaise) } : null,
     };
   }

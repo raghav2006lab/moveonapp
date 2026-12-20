@@ -44,6 +44,7 @@ require('node:test')('migrated database: settings, booking, driver tools and com
   assert.deepEqual(await new TrackingService(pool).mine(user.sub), []);
 
   const driver = user.sub;
+  const host = {sub:(await db.query("INSERT INTO users(phone,created_at) VALUES('+917777777777',now()-interval '1 day') RETURNING id")).rows[0].id};
   const rider = (await db.query("INSERT INTO users(phone) VALUES('+918888888888') RETURNING id")).rows[0].id;
   await db.query("INSERT INTO user_roles(user_id,role,status) VALUES($1,'CARPOOL_PUBLISHER','VERIFIED')", [
     driver,
@@ -71,6 +72,18 @@ require('node:test')('migrated database: settings, booking, driver tools and com
     new (load('checkout/payment.gateway').DevPaymentGateway)(),
     fees,
   );
+  const community=new (load('my-bookings/community').Community)(pool);
+  const passenger={sub:rider};
+  const code=(await community.profile(host)).invite_code;
+  process.env.ENABLE_REFERRALS='true';
+  await assert.rejects(community.join(host,{code}));
+  await community.join(passenger,{code});
+  await assert.rejects(community.join(passenger,{code}));
+  await community.route(passenger,{id:listingId,seats:2});
+  assert.equal((await community.profile(passenger)).routes[0].seats,2);
+  await community.route(passenger,{id:listingId,remove:true});
+  assert.equal((await community.profile(passenger)).routes.length,0);
+  await db.query("UPDATE listings SET departs_at=now()+interval '1 hour' WHERE id=$1",[listingId]);
   const dto = { listingId, seats: 1, idempotencyKey: 'test-booking' };
   const { bookingId, payable } = await checkout.createBooking(rider, dto);
   assert.equal(payable, 20000);
@@ -83,6 +96,25 @@ require('node:test')('migrated database: settings, booking, driver tools and com
     new (load('cashback/cashback.service').CashbackService)(),
   );
   await bookings.markPaymentSuccess(bookingId, pay.id, 'pay_test');
+  await assert.rejects(community.review(passenger,{id:bookingId,rating:5}));
+  assert.equal((await db.query("select * from ride_alerts where kind='REMINDER'")).rows.length,2);
+  await community.register(passenger,{token:'ExponentPushToken[abcde]'});
+  const alerts=new (load('my-bookings/alerts').Alerts)(pool);
+  process.env.EXPO_ACCESS_TOKEN='mock';
+  t.mock.method(global,'fetch',async(url,options)=>{
+    assert.equal(JSON.parse(options.body)[0].to,'ExponentPushToken[abcde]');
+    return {ok:true,json:async()=>({data:[{status:'ok'}]})};
+  });
+  await alerts.flush();
+  assert.equal(global.fetch.mock.callCount(),1);
+
+  const detail=await new (load('my-bookings/my-bookings.service').MyBookingsService)(pool).one(rider,bookingId);
+  assert.equal(detail.listingId,listingId);
+  assert.equal(detail.from.lat,28.61);
+  await db.query("UPDATE ride_alerts SET due=now() WHERE kind='REMINDER'");
+  await alerts.flush();
+  assert.equal(global.fetch.mock.callCount(),1);
+  await community.register(passenger,{token:'ExponentPushToken[abcde]',remove:true});
   const bus = { publish() {} };
   const tracking = new TrackingService(
     pool,
@@ -106,10 +138,18 @@ require('node:test')('migrated database: settings, booking, driver tools and com
   await db.query("UPDATE listings SET departs_at=now()-interval '1 hour' WHERE id=$1", [listingId]);
   assert.equal((await bookings.completeBooking(bookingId)).platformFee, 1000);
   assert.ok((await bookings.completeBooking(bookingId)).alreadyCompleted);
+  assert.equal((await community.profile(user)).pending[0].id,bookingId);
+  await assert.rejects(community.review(host,{id:bookingId,rating:5}));
+  await community.review(user,{id:bookingId,rating:5,comment:'On time'});
+  await community.review(passenger,{id:bookingId,rating:4});
+  await assert.rejects(community.review(passenger,{id:bookingId,rating:3}));
+  assert.equal((await community.profile(passenger)).received[0].comment,'On time');
+  assert.equal((await community.profile(host)).earned,1);
   const safety = new (load('safety/safety.service').SafetyService)(pool);
   assert.ok((await safety.sos(rider, { bookingId })).sosId);
   const wallet = new (load('wallet/wallet.service').WalletService)(pool);
   assert.equal((await wallet.summary(rider)).available, 10000);
+  assert.equal(await wallet.balance(host.sub),2000);
   const analytics = new (load('analytics/analytics.service').AnalyticsService)(pool);
   assert.equal((await analytics.overview('30')).bookings.platformRevenue, 1000);
 
@@ -159,6 +199,7 @@ require('node:test')('migrated database: settings, booking, driver tools and com
   const other=(minute+10)%1440;
   assert.equal((await search.search(rider,{...query,startMinute:other,endMinute:other+1})).length,0);
   await assert.rejects(search.search(rider,{...query,startMinute:400,endMinute:300}),/departure window/);
+  assert.equal(offer.rating,4);
   assert.equal(offer.totalSeats,4);
   assert.equal(offer.availableSeats,4);
   assert.equal(offer.allowsFullVehicle,true);
@@ -181,4 +222,6 @@ require('node:test')('migrated database: settings, booking, driver tools and com
     checkout.createBooking(rider, { listingId: ride.listingId, seats: 1, idempotencyKey: 'extra-seat' }),
     /Not enough seats/,
   );
+  await db.query("UPDATE bookings SET payment_status='REFUNDED' WHERE id=$1",[bookingId]);
+  assert.equal(await wallet.balance(host.sub),0);
 });

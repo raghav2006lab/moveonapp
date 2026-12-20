@@ -1,3 +1,4 @@
+import { RouteActions } from '../components/RouteActions';
 import { TripTools } from '../components/TripTools';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Alert, Pressable, ScrollView, Text, View } from 'react-native';
@@ -87,6 +88,7 @@ export function BookingDetailScreen({ route }: NativeStackScreenProps<RootStackP
 
   return (
     <ScrollView style={{ backgroundColor: t.bg }} contentContainerStyle={{ padding: 16, gap: 16, paddingBottom: 40 }}>
+      <RouteActions ride={b} seats={b.seats} />
       <View style={{ gap: 4 }}>
         <Text style={{ color: m.color, fontWeight: '700' }}>{m.label}</Text>
         <Text style={{ color: t.text, fontSize: 22, fontWeight: '800' }}>{b.origin} {'\u2192'} {b.destination}</Text>

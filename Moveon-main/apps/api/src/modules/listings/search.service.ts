@@ -81,7 +81,7 @@ export class SearchService {
          WHERE l.trip_status='SCHEDULED' AND l.departs_at > now()
       ), enriched AS (
         SELECT b.*,
-               (SELECT round(avg(r.rating)::numeric,2)::float8 FROM reviews r WHERE r.reviewee_id=b.owner_id) AS rating,
+               (SELECT round(avg(r.rating)::numeric,2)::float8 FROM reviews r JOIN bookings rb ON rb.id=r.booking_id WHERE r.reviewee_id=b.owner_id AND r.reviewer_id=rb.passenger_id) AS rating,
                EXISTS (SELECT 1 FROM user_roles ur WHERE ur.user_id=b.owner_id AND ur.status='VERIFIED' AND ur.role::text =
                   CASE b.category WHEN 'CAR_POOL' THEN 'CARPOOL_PUBLISHER' WHEN 'TAXI' THEN 'TAXI_DRIVER'
                        WHEN 'BIKE_POOL' THEN 'BIKE_PUBLISHER' WHEN 'BUS' THEN 'BUS_OPERATOR' ELSE 'CARPOOL_PUBLISHER' END) AS verified

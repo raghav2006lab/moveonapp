@@ -1,3 +1,4 @@
+import { RouteActions } from '../components/RouteActions';
 import React, { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, Text, View } from 'react-native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
@@ -66,6 +67,7 @@ export function RideDetailScreen({ navigation, route }: NativeStackScreenProps<R
 
   return (
     <ScrollView style={{ backgroundColor: t.bg }} contentContainerStyle={{ padding: 16, gap: 16, paddingBottom: 40 }}>
+      <RouteActions ride={ride} seats={count || route.params.seats} />
       <View style={{ gap: 4 }}>
         <Text style={{ color: m.color, fontWeight: '700' }}>{m.label}</Text>
         <Text style={{ color: t.text, fontSize: 22, fontWeight: '800' }}>{ride.origin} {'\u2192'} {ride.destination}</Text>

@@ -17,6 +17,7 @@ export interface BookingSummary {
 }
 
 export interface BookingDetail extends BookingSummary {
+  listingId: string; from: import("../places").Place; to: import("../places").Place;
   fullVehicle: boolean;
   boarded: boolean;
   ownerName: string;

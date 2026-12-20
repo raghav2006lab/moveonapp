@@ -16,7 +16,7 @@ export class HealthController {
     try {
       const result = await this.pool.query({
         text: 'SELECT 1 FROM schema_migrations WHERE name=$1',
-        values: ['013_city_and_zero_amount_guards.sql'],
+        values: ['014_community.sql'],
       });
       if (!result.rowCount) throw new Error('Migration missing');
       return {status:'ready'};
