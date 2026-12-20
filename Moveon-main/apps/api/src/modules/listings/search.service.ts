@@ -6,6 +6,8 @@ export interface SearchParams {
   category?: string;
   fromLat: number; fromLng: number; toLat: number; toLng: number;
   radiusKm?: number;
+  startMinute?: number;
+  endMinute?: number;
   date?: string;           // YYYY-MM-DD (IST)
   seats?: number;
   sort?: 'best' | 'price' | 'earliest' | 'rating' | 'detour';
@@ -46,6 +48,14 @@ export class SearchService {
       if (!/^\d{4}-\d{2}-\d{2}$/.test(p.date)) throw new BadRequestException('date must be YYYY-MM-DD');
       args.push(p.date);
       where.push(`departs_at >= (($${args.length}::date)::timestamp AT TIME ZONE 'Asia/Kolkata') AND departs_at < ((($${args.length}::date + 1)::timestamp) AT TIME ZONE 'Asia/Kolkata')`);
+    }
+    if (p.startMinute !== undefined || p.endMinute !== undefined) {
+      const start = p.startMinute ?? 0, end = p.endMinute ?? 1440;
+      if (!p.date || !Number.isInteger(start) || !Number.isInteger(end) || start < 0 || end > 1440 || start >= end)
+        throw new BadRequestException('Choose a valid date and departure window');
+      const index = args.push(start, end);
+      const minutes = "(EXTRACT(HOUR FROM departs_at AT TIME ZONE 'Asia/Kolkata') * 60 + EXTRACT(MINUTE FROM departs_at AT TIME ZONE 'Asia/Kolkata'))";
+      where.push(`${minutes} >= $${index - 1} AND ${minutes} < $${index}`);
     }
     if (Number.isFinite(p.maxPrice)) { args.push(p.maxPrice); where.push(`price_per_seat <= $${args.length}`); }
     if (Number.isFinite(p.minRating)) { args.push(p.minRating); where.push(`rating >= $${args.length}`); }

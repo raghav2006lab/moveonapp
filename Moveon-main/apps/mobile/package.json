@@ -7,7 +7,8 @@
     "start": "expo start",
     "android": "expo run:android",
     "ios": "expo run:ios",
-    "lint": "tsc --noEmit"
+    "lint": "tsc --noEmit",
+    "test": "vitest run test/assistant.test.ts"
   },
   "dependencies": {
     "@react-navigation/bottom-tabs": "^6.6.1",
@@ -17,6 +18,8 @@
     "expo-build-properties": "~0.13.3",
     "expo-location": "~18.0.10",
     "expo-secure-store": "~14.0.0",
+    "expo-speech": "~13.0.1",
+    "expo-speech-recognition": "1.1.1",
     "expo-status-bar": "~2.0.0",
     "expo-system-ui": "~4.0.9",
     "react": "18.3.1",
@@ -28,6 +31,7 @@
   "devDependencies": {
     "@babel/core": "^7.25.0",
     "@types/react": "~18.3.12",
-    "typescript": "^5.5.0"
+    "typescript": "^5.5.0",
+    "vitest": "^2.0.0"
   }
 }

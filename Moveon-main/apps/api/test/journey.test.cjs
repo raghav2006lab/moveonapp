@@ -152,6 +152,13 @@ require('node:test')('migrated database: settings, booking, driver tools and com
   });
   const search = new (load("listings/search.service").SearchService)(pool);
   const [offer] = await search.search(rider,{category:"TAXI",fromLat:28.61,fromLng:77.2,toLat:30.73,toLng:76.78});
+  const localDeparture = new Date(Date.parse(offer.departsAt)+19800000);
+  const minute = localDeparture.getUTCHours()*60 + localDeparture.getUTCMinutes();
+  const query = {category:'TAXI',fromLat:28.61,fromLng:77.2,toLat:30.73,toLng:76.78,date:localDeparture.toISOString().slice(0,10)};
+  assert.equal((await search.search(rider,{...query,startMinute:minute,endMinute:minute+1})).length,1);
+  const other=(minute+10)%1440;
+  assert.equal((await search.search(rider,{...query,startMinute:other,endMinute:other+1})).length,0);
+  await assert.rejects(search.search(rider,{...query,startMinute:400,endMinute:300}),/departure window/);
   assert.equal(offer.totalSeats,4);
   assert.equal(offer.availableSeats,4);
   assert.equal(offer.allowsFullVehicle,true);

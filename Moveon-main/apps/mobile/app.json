@@ -18,6 +18,13 @@
             "kotlinVersion": "1.9.24"
           }
         }
+      ],
+      [
+        "expo-speech-recognition",
+        {
+          "microphonePermission": "Use the microphone when you choose to speak to MoveOn.",
+          "speechRecognitionPermission": "Turn spoken trip details into text for your ride search."
+        }
       ]
     ],
     "userInterfaceStyle": "automatic",

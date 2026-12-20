@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { ScrollView, View, Text, StyleSheet } from 'react-native';
+import { Pressable, ScrollView, View, Text, StyleSheet } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
@@ -23,6 +23,16 @@ export function HomeScreen() {
         <Text style={{ color: t.sub, fontSize: 14 }}>{'\u{1F4CD}'} Current location</Text>
         <Text style={{ color: t.text, fontSize: 28, fontWeight: '800' }}>Where are we going?</Text>
       </View>
+
+      <Pressable accessibilityRole="button" onPress={() => nav.navigate('Assistant')}
+        style={{padding:18,backgroundColor:'#4338CA',borderRadius:20,flexDirection:'row',alignItems:'center',gap:12}}>
+        <Text style={{fontSize:28,color:'#A6F4D5'}}>✦</Text>
+        <View style={{flex:1,gap:4}}>
+          <Text style={{color:'#fff',fontSize:18,fontWeight:'800'}}>Ask MoveOn AI</Text>
+          <Text style={{color:'#EEEDFF',fontSize:14}}>Speak or type. I’ll help you find a ride.</Text>
+        </View>
+        <Text style={{color:'#fff',fontSize:24}}>→</Text>
+      </Pressable>
 
       <SearchCard onSearch={({ from, to, passengers }) => nav.navigate('Results', { from, to, passengers, category })} />
 

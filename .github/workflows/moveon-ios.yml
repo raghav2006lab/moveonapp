@@ -5,6 +5,8 @@ on:
     branches: [main]
     paths:
       - '.github/workflows/moveon-ios.yml'
+      - 'Moveon-main/apps/mobile/src/assistant/**'
+      - 'Moveon-main/apps/mobile/src/screens/AssistantScreen.tsx'
 permissions:
   contents: read
 jobs:

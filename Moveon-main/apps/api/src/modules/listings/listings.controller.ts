@@ -30,6 +30,7 @@ export class ListingsController {
   find(@CurrentUser() u: JwtPayload, @Query() q: Record<string, string>) {
     const params: SearchParams = {
       category: q.category, fromLat: Number(q.fromLat), fromLng: Number(q.fromLng), toLat: Number(q.toLat), toLng: Number(q.toLng),
+      startMinute: num(q.startMinute), endMinute: num(q.endMinute),
       radiusKm: num(q.radiusKm), date: q.date, seats: num(q.seats), sort: q.sort as any,
       maxPrice: num(q.maxPrice), minRating: num(q.minRating), verifiedOnly: q.verifiedOnly === 'true', limit: num(q.limit),
     };

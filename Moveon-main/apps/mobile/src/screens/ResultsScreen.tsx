@@ -43,7 +43,7 @@ export function ResultsScreen({ navigation, route }: NativeStackScreenProps<Root
   const load = useCallback(async () => {
     if (!API_CONFIGURED) return;
     const id = ++latest.current; // an older, slower answer must never replace a newer one
-    setLoading(true); setError(null);
+    setLoading(true); setError(null); setRides(null);
     try {
       const r = await searchRides({
         from, to, seats: passengers, category, sort, verifiedOnly, radiusKm: CITY_RADIUS_KM,
@@ -88,7 +88,7 @@ export function ResultsScreen({ navigation, route }: NativeStackScreenProps<Root
       contentContainerStyle={{ padding: 16, gap: 12, flexGrow: 1 }}
       data={rides ?? []}
       keyExtractor={(r) => r.listingId}
-      renderItem={({ item }) => <RideCard ride={item} />}
+      renderItem={({ item }) => <RideCard ride={item} onPress={item.isDemo ? undefined : () => navigation.navigate('RideDetail', { ride: item, seats: passengers })} />}
       ListHeaderComponent={header}
       refreshing={loading && rides !== null}
       onRefresh={() => { void load(); }}

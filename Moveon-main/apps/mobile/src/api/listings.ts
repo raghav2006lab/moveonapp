@@ -28,6 +28,8 @@ export interface RideQuery {
   seats: number;
   category?: CategoryKey;
   date?: string;
+  startMinute?: number;
+  endMinute?: number;
   sort: SortKey;
   verifiedOnly: boolean;
   radiusKm: number;
@@ -39,6 +41,8 @@ export function searchRides(q: RideQuery): Promise<Ride[]> {
     seats: String(q.seats), sort: q.sort, radiusKm: String(q.radiusKm), limit: '30',
   };
   if (q.category) parts.category = q.category;
+  if (q.startMinute !== undefined) parts.startMinute = String(q.startMinute);
+  if (q.endMinute !== undefined) parts.endMinute = String(q.endMinute);
   if (q.date) parts.date = q.date;
   if (q.verifiedOnly) parts.verifiedOnly = 'true';
   const qs = Object.keys(parts).map((k) => `${k}=${encodeURIComponent(parts[k])}`).join('&');

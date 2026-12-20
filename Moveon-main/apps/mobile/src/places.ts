@@ -9,7 +9,7 @@ export interface PlaceProvider {
  * Until a maps service is connected, searches work at city level, using the approximate centre of each city below.
  * To connect one, write a PlaceProvider that calls it (keep the key out of the app code) and use it as `placeProvider`.
  */
-const CITIES: Place[] = [
+export const CITIES: Place[] = [
   { name: 'Delhi', lat: 28.6139, lng: 77.209 },
   { name: 'Gurugram', lat: 28.4595, lng: 77.0266 },
   { name: 'Noida', lat: 28.5355, lng: 77.391 },
