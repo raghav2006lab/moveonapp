@@ -7,6 +7,8 @@ on:
       - '.github/workflows/moveon-preview.yml'
       - 'Moveon-main/apps/mobile/src/assistant/**'
       - 'Moveon-main/apps/mobile/src/screens/AssistantScreen.tsx'
+      - 'Moveon-main/apps/mobile/src/components/Community.tsx'
+      - 'Moveon-main/apps/mobile/src/components/RouteActions.tsx'
 permissions:
   contents: read
 jobs:
