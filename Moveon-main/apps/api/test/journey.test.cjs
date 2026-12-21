@@ -239,8 +239,8 @@ require('node:test')('restricted Verify login binds the code to one approved pho
   t.after(()=>{for(const k of Object.keys(env))if(old[k]===undefined)delete process.env[k];else process.env[k]=old[k]});
   t.mock.method(global,'fetch',async(url,{body})=>{
     const send=url.endsWith('/Verifications');
-    if(send)assert.equal(body.get('To'),phone);
-    else assert.equal(body.get('VerificationSid'),sid);
+    if(!send)assert.deepEqual([...body.keys()].sort(), ['Code','To']);
+    assert.equal(body.get('To'),phone);
     return {ok:true,json:async()=>({to:phone,sid,status:body.get('Code')==='123456'?'approved':'pending'})};
   });
   const auth=new (load('auth/auth.service').AuthService)({query:async(...args)=>{

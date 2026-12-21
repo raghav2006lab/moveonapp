@@ -27,6 +27,6 @@ export async function startVerify(phone:string) {
 
 export async function checkVerify(phone:string, sid:string, code:string) {
   if (!isSid(sid)) return false;
-  const result = await post('VerificationCheck', {VerificationSid:sid, Code:code});
+  const result = await post('VerificationCheck', {To:phone, Code:code});
   return result?.status === 'approved' && result.sid === sid && result.to === phone;
 }
