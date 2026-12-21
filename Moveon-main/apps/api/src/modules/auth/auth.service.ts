@@ -1,4 +1,4 @@
-import { otpConfigured } from '../outbox/fast2sms';
+import { otpConfigured } from './twofactor';
 import { BadRequestException, HttpException, HttpStatus, Inject, Injectable, UnauthorizedException } from '@nestjs/common';
 import { Pool } from 'pg';
 import { createHash, randomInt, timingSafeEqual } from 'crypto';

@@ -1,4 +1,4 @@
-import { otpConfigured } from './modules/outbox/fast2sms';
+import { otpConfigured } from './modules/auth/twofactor';
 import 'reflect-metadata';
 import { Logger, Module } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';

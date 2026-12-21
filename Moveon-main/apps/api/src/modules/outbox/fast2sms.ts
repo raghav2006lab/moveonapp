@@ -1,9 +1,4 @@
-import { ServiceUnavailableException } from '@nestjs/common';
 import type { OutboxSender, SendResult } from './senders';
-
-export function otpConfigured() {
-  return !!(process.env.FAST2SMS_API_KEY && process.env.FAST2SMS_SENDER_ID && process.env.FAST2SMS_OTP_MESSAGE_ID);
-}
 
 // Only DLT-approved templates. Never retry via a different, potentially costlier route.
 async function submit(to:string, message:string|undefined, values:string[]):Promise<SendResult> {
@@ -22,13 +17,6 @@ async function submit(to:string, message:string|undefined, values:string[]):Prom
     const data=await response.json() as {return?:boolean};
     return data?.return === true ? 'SENT' : 'FAILED';
   } catch { return 'RETRY'; }
-}
-
-export class Fast2SmsOtp {
-  async send(phone:string, code:string) {
-    if (!/^\d{6}$/.test(code) || await submit(phone,process.env.FAST2SMS_OTP_MESSAGE_ID,[code])!=='SENT')
-      throw new ServiceUnavailableException('SMS verification unavailable');
-  }
 }
 
 export class Fast2SmsSender implements OutboxSender {

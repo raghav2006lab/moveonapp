@@ -226,31 +226,29 @@ require('node:test')('migrated database: settings, booking, driver tools and com
   assert.equal(await wallet.balance(host.sub),0);
 });
 
-require('node:test')('restricted Fast2SMS login binds the code to one approved phone and consumes it once',async t=>{
+require('node:test')('restricted 2Factor.in login binds the code to one approved phone and consumes it once',async t=>{
   const db=new PGlite({extensions:{pgcrypto}});
   t.after(()=>db.close());
   for(const file of fs.readdirSync(__dirname+'/../db').filter(f=>f.endsWith('.sql')).sort())
     await db.exec(fs.readFileSync(__dirname+'/../db/'+file,'utf8'));
   const phone='+919876543210';
   let code;
-  const env={MOVEON_HEALTH_ONLY:'true',MOVEON_OTP_TEST_PHONE:phone,FAST2SMS_API_KEY:'fixture',
-    FAST2SMS_SENDER_ID:'MOVETR',FAST2SMS_OTP_MESSAGE_ID:'40001',JWT_SECRET:'test-only-secret-'.repeat(3)};
+  const env={MOVEON_HEALTH_ONLY:'true',MOVEON_OTP_TEST_PHONE:phone,TWOFACTOR_API_KEY:'fixture',
+    TWOFACTOR_OTP_TEMPLATE:'',JWT_SECRET:'test-only-secret-'.repeat(3)};
   const old={...process.env};
   Object.assign(process.env,env);
   t.after(()=>{for(const k of Object.keys(env))if(old[k]===undefined)delete process.env[k];else process.env[k]=old[k]});
-  t.mock.method(global,'fetch',async(url,{body})=>{
-    assert.equal(url,'https://www.fast2sms.com/dev/bulkV2');
-    const request=JSON.parse(body);
-    assert.equal(request.numbers,phone.slice(3));
-    assert.equal(request.route,'dlt');
-    assert.equal(request.message,'40001');
-    code=request.variables_values;
-    assert.match(code,/^[0-9]{6}$/);
-    return {ok:true,json:async()=>({return:true})};
+  t.mock.method(global,'fetch',async(url,options)=>{
+    assert.equal(options.method,'POST');
+    assert.equal(options.redirect,'error');
+    const match=/^https:\/\/2factor\.in\/API\/V1\/fixture\/SMS\/9876543210\/(\d{6})$/.exec(url);
+    assert.ok(match);
+    code=match[1];
+    return Response.json({Status:'Success',Details:'fixture-session'});
   });
   const auth=new (load('auth/auth.service').AuthService)({query:async(...args)=>{
     const r=await db.query(...args);return {...r,rowCount:r.rows.length};
-  }},new (load('outbox/fast2sms').Fast2SmsOtp)());
+  }},new (load('auth/twofactor').TwoFactorOtp)());
   await assert.rejects(auth.requestOtp('9876543211'),/not enabled/);
   assert.equal(global.fetch.mock.callCount(),0);
   await auth.requestOtp(phone);
