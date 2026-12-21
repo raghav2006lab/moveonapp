@@ -1,3 +1,4 @@
+import { otpConfigured } from './modules/outbox/fast2sms';
 import 'reflect-metadata';
 import { Logger, Module } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
@@ -16,7 +17,7 @@ class OtpPreviewModule {}
 async function bootstrap() {
   // First deployment can verify PostgreSQL without exposing development providers.
   const restricted = process.env.MOVEON_HEALTH_ONLY === 'true';
-  const preview = restricted && !!process.env.MOVEON_OTP_TEST_PHONE && !!process.env.TWILIO_VERIFY_SERVICE_SID;
+  const preview = restricted && !!process.env.MOVEON_OTP_TEST_PHONE && otpConfigured();
   if (preview) {
     Logger.warn('Restricted OTP preview. Only health checks and test phone login are enabled.');
   } else if (restricted) {

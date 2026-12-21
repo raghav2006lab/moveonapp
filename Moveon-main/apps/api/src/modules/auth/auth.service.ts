@@ -1,4 +1,4 @@
-import { startVerify, checkVerify } from './verify';
+import { otpConfigured } from '../outbox/fast2sms';
 import { BadRequestException, HttpException, HttpStatus, Inject, Injectable, UnauthorizedException } from '@nestjs/common';
 import { Pool } from 'pg';
 import { createHash, randomInt, timingSafeEqual } from 'crypto';
@@ -47,7 +47,7 @@ export class AuthService {
 
   private checkPreview(phone:string) {
     if (process.env.MOVEON_HEALTH_ONLY === 'true' &&
-        (phone !== normalizePhone(process.env.MOVEON_OTP_TEST_PHONE) || !process.env.TWILIO_VERIFY_SERVICE_SID))
+        (phone !== normalizePhone(process.env.MOVEON_OTP_TEST_PHONE) || !otpConfigured()))
       throw new UnauthorizedException('This number is not enabled for testing');
   }
 
@@ -67,21 +67,13 @@ export class AuthService {
       if (i.rows[0].n >= MAX_REQUESTS_PER_IP_HOUR) throw tooMany('Too many OTP requests from this network. Try later.');
     }
 
-    if (process.env.TWILIO_VERIFY_SERVICE_SID) {
-      // Reserve the rate-limit slot before calling Twilio. Pending or failed sends cannot log in.
-      const slot = await this.pool.query(
-        `INSERT INTO otp_codes (phone,code_hash,expires_at,ip,consumed)
-         VALUES ($1,'verify:pending',now()+interval '5 minutes',$2,TRUE) RETURNING id`, [phone,ip]);
-      const sid = await startVerify(phone);
-      await this.pool.query('UPDATE otp_codes SET code_hash=$1,consumed=FALSE WHERE id=$2', ['verify:'+sid,slot.rows[0].id]);
-      return {sent:true,expiresInMinutes:OTP_TTL_MIN};
-    }
     const code = String(randomInt(0, 1_000_000)).padStart(6, '0');
-    await this.pool.query(
-      `INSERT INTO otp_codes (phone, code_hash, expires_at, ip) VALUES ($1,$2, now() + ($3 || ' minutes')::interval, $4)`,
-      [phone, hash(phone, code), String(OTP_TTL_MIN), ip],
-    );
-    await this.sms.send(phone, `Your MoveOn code is ${code}. Valid for ${OTP_TTL_MIN} minutes. Do not share it.`);
+    // Count failed sends against the rate limit, but never accept an undelivered code.
+    const slot = await this.pool.query(
+      `INSERT INTO otp_codes (phone,code_hash,expires_at,ip,consumed)
+       VALUES ($1,$2,now()+interval '5 minutes',$3,TRUE) RETURNING id`, [phone,hash(phone,code),ip]);
+    await this.sms.send(phone, code);
+    await this.pool.query('UPDATE otp_codes SET consumed=FALSE WHERE id=$1', [slot.rows[0].id]);
     return { sent: true, expiresInMinutes: OTP_TTL_MIN };
   }
 
@@ -104,13 +96,8 @@ export class AuthService {
     const otp = claim.rows[0];
     if (!otp) throw new UnauthorizedException('Code expired, not requested, or too many attempts. Request a new code.');
 
-    if (process.env.TWILIO_VERIFY_SERVICE_SID) {
-      if (!otp.code_hash.startsWith('verify:') || !await checkVerify(phone,otp.code_hash.slice(7),code))
-        throw new UnauthorizedException('Incorrect or expired code');
-    } else {
-      const a = Buffer.from(otp.code_hash); const b = Buffer.from(hash(phone, code));
-      if (!(a.length === b.length && timingSafeEqual(a, b))) throw new UnauthorizedException('Incorrect code');
-    }
+    const a = Buffer.from(otp.code_hash); const b = Buffer.from(hash(phone, code));
+    if (!(a.length === b.length && timingSafeEqual(a, b))) throw new UnauthorizedException('Incorrect code');
 
     // One-time use, even if two correct submissions arrive together; also retire any older live codes.
     const used = await this.pool.query(`UPDATE otp_codes SET consumed=TRUE WHERE id=$1 AND consumed=FALSE RETURNING id`, [otp.id]);

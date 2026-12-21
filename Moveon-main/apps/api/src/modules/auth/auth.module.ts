@@ -1,4 +1,4 @@
-import { TwilioOtp } from '../outbox/twilio';
+import { Fast2SmsOtp } from '../outbox/fast2sms';
 import { Module } from '@nestjs/common';
 import { AuthService } from './auth.service';
 import { AuthController } from './auth.controller';
@@ -7,7 +7,7 @@ import { JwtAuthGuard, RolesGuard } from './guards';
 import { assertJwtConfig } from './jwt';
 
 @Module({
-  providers: [AuthService, JwtAuthGuard, RolesGuard, { provide: SMS_PROVIDER, useFactory: () => process.env.TWILIO_ACCOUNT_SID || process.env.NODE_ENV === 'production' ? new TwilioOtp() : new ConsoleSmsProvider() }],
+  providers: [AuthService, JwtAuthGuard, RolesGuard, { provide: SMS_PROVIDER, useFactory: () => process.env.FAST2SMS_API_KEY || !['development','test'].includes(process.env.NODE_ENV ?? '') ? new Fast2SmsOtp() : new ConsoleSmsProvider() }],
   controllers: [AuthController],
   exports: [JwtAuthGuard, RolesGuard],
 })

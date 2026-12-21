@@ -71,10 +71,15 @@ test('refund retries reuse the refund row ID and signed confirmations require a 
 });
 
 test('SMS failures are never reported as sent', async t => {
-  const { TwilioSender } = require('../dist/apps/api/src/modules/outbox/twilio');
-  Object.assign(process.env,{TWILIO_ACCOUNT_SID:'fake',TWILIO_AUTH_TOKEN:'fake',TWILIO_MESSAGING_SERVICE_SID:'fake'});
-  t.mock.method(global,'fetch',async () => new Response(null,{status:429}));
-  assert.equal(await new TwilioSender().send('+910000000000','test'),'RETRY');
+  const { Fast2SmsSender,Fast2SmsOtp } = require('../dist/apps/api/src/modules/outbox/fast2sms');
+  Object.assign(process.env,{FAST2SMS_API_KEY:'fake',FAST2SMS_SENDER_ID:'MOVETR',FAST2SMS_SOS_MESSAGE_ID:'40002',FAST2SMS_OTP_MESSAGE_ID:'40001'});
+  const send=t.mock.method(global,'fetch',async () => new Response(null,{status:429}));
+  const sender=new Fast2SmsSender();
+  assert.equal(await sender.send('+919876543210','Test triggered an SOS on MoveOn. Please contact them now.'),'RETRY');
+  assert.equal(await sender.send('+919876543210','Unapproved text'),'FAILED');
+  send.mock.mockImplementation(async()=>Response.json({return:false}));
+  await assert.rejects(new Fast2SmsOtp().send('+919876543210','012345'),/unavailable/);
+  assert.equal(send.mock.callCount(),2);
 });
 
 test('route and ETA share a request and convert coordinates', async t => {
