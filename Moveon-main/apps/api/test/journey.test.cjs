@@ -225,3 +225,32 @@ require('node:test')('migrated database: settings, booking, driver tools and com
   await db.query("UPDATE bookings SET payment_status='REFUNDED' WHERE id=$1",[bookingId]);
   assert.equal(await wallet.balance(host.sub),0);
 });
+
+require('node:test')('restricted Verify login binds the code to one approved phone and consumes it once',async t=>{
+  const db=new PGlite({extensions:{pgcrypto}});
+  t.after(()=>db.close());
+  for(const file of fs.readdirSync(__dirname+'/../db').filter(f=>f.endsWith('.sql')).sort())
+    await db.exec(fs.readFileSync(__dirname+'/../db/'+file,'utf8'));
+  const phone='+919876543210',sid='VE'+'a'.repeat(32);
+  const env={MOVEON_HEALTH_ONLY:'true',MOVEON_OTP_TEST_PHONE:phone,TWILIO_ACCOUNT_SID:'AC'+'1'.repeat(32),
+    TWILIO_AUTH_TOKEN:'fixture',TWILIO_VERIFY_SERVICE_SID:'VA'+'2'.repeat(32),JWT_SECRET:'test-only-secret-'.repeat(3)};
+  const old={...process.env};
+  Object.assign(process.env,env);
+  t.after(()=>{for(const k of Object.keys(env))if(old[k]===undefined)delete process.env[k];else process.env[k]=old[k]});
+  t.mock.method(global,'fetch',async(url,{body})=>{
+    const send=url.endsWith('/Verifications');
+    if(send)assert.equal(body.get('To'),phone);
+    else assert.equal(body.get('VerificationSid'),sid);
+    return {ok:true,json:async()=>({to:phone,sid,status:body.get('Code')==='123456'?'approved':'pending'})};
+  });
+  const auth=new (load('auth/auth.service').AuthService)({query:async(...args)=>{
+    const r=await db.query(...args);return {...r,rowCount:r.rows.length};
+  }},null);
+  await assert.rejects(auth.requestOtp('9876543211'),/not enabled/);
+  assert.equal(global.fetch.mock.callCount(),0);
+  await auth.requestOtp(phone);
+  await assert.rejects(auth.requestOtp(phone),/Please wait/);
+  await assert.rejects(auth.verifyOtp(phone,'111111'),/Incorrect/);
+  assert.ok((await auth.verifyOtp(phone,'123456')).token);
+  await assert.rejects(auth.verifyOtp(phone,'123456'),/expired/);
+});

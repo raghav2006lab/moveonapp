@@ -8,13 +8,21 @@ import { HealthController } from './health.controller';
 @Module({ imports: [DbModule], controllers: [HealthController] })
 class HealthOnlyModule {}
 
+import { AuthModule } from './modules/auth/auth.module';
+
+@Module({ imports: [DbModule, AuthModule], controllers: [HealthController] })
+class OtpPreviewModule {}
+
 async function bootstrap() {
   // First deployment can verify PostgreSQL without exposing development providers.
   const restricted = process.env.MOVEON_HEALTH_ONLY === 'true';
-  if (restricted) {
+  const preview = restricted && !!process.env.MOVEON_OTP_TEST_PHONE && !!process.env.TWILIO_VERIFY_SERVICE_SID;
+  if (preview) {
+    Logger.warn('Restricted OTP preview. Only health checks and test phone login are enabled.');
+  } else if (restricted) {
     Logger.warn('Health checks only. Business endpoints and background workers are disabled.');
   }
-  const root = restricted ? HealthOnlyModule : (await import('./app.module')).AppModule;
+  const root = preview ? OtpPreviewModule : restricted ? HealthOnlyModule : (await import('./app.module')).AppModule;
   const app = await NestFactory.create(root, { rawBody: true });
   app.useGlobalFilters(new AppExceptionFilter());
   app.enableCors({ origin: process.env.ADMIN_ORIGIN || process.env.NODE_ENV !== 'production' });
