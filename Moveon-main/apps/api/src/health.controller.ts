@@ -16,7 +16,7 @@ export class HealthController {
     try {
       const result = await this.pool.query({
         text: 'SELECT 1 FROM schema_migrations WHERE name=$1',
-        values: ['014_community.sql'],
+        values: [process.env.MOVEON_HEALTH_ONLY==='true'?'014_community.sql':'015_dropoff.sql'],
       });
       if (!result.rowCount) throw new Error('Migration missing');
       return {status:'ready'};

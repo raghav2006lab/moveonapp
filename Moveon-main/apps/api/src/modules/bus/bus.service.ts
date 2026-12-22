@@ -110,7 +110,7 @@ export class BusService {
               ARRAY(SELECT s.seat_label FROM seats s WHERE s.listing_id=b.listing_id AND s.booking_id=b.id AND s.state='BOOKED' ORDER BY 1) AS seats,
               (b.pickup_verified_at IS NOT NULL) AS boarded
          FROM bookings b JOIN users u ON u.id=b.passenger_id
-        WHERE b.listing_id=$1 AND b.payment_status='SUCCESS' AND b.booking_status IN ('CONFIRMED','COMPLETED')
+        WHERE b.listing_id=$1 AND b.payment_status IN ('SUCCESS','PENDING') AND b.booking_status IN ('CONFIRMED','COMPLETED')
         ORDER BY name`, [listingId]);
     // A paid booking with fewer held seats than bought needs the operator's attention before boarding.
     return q.rows.map((r) => ({ ...r, seatProblem: r.seats.length !== r.seatCount }));

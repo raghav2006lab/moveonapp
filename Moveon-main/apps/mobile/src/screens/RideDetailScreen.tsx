@@ -58,7 +58,7 @@ export function RideDetailScreen({ navigation, route }: NativeStackScreenProps<R
     setBusy(true); setError(null);
     try {
       const r = await createBooking({ listingId: ride.listingId, seats: count, fullVehicle: whole || undefined, seatLabels: isBus ? labels : undefined, applyCashback: useCashback || undefined, idempotencyKey: key.current });
-      navigation.replace('BookingDetail', { bookingId: r.bookingId, orderId: r.orderId, payable: r.payable });
+      navigation.replace('BookingDetail', { bookingId: r.bookingId });
     } catch (e) {
       setError(e instanceof ApiError ? e.message : 'Something went wrong. Please try again.');
       setBusy(false);
@@ -102,7 +102,7 @@ export function RideDetailScreen({ navigation, route }: NativeStackScreenProps<R
           ...(discount ? [{label:'Cashback',amountPaise:discount,negative:true},{label:'Estimated payment',amountPaise:gross-discount,bold:true}] : []),
         ]} />
       ) : null}
-      <Text style={{ color: t.sub, fontSize: 12 }}>Checkout confirms your final price and cashback. At least ₹1 is payable through the gateway.</Text>
+      <Text style={{ color: t.sub, fontSize: 12 }}>Pay at drop-off. No-shows and unannounced cancellations may incur ₹20–30 after review.</Text>
 
       <Pressable disabled={busy || !balance} onPress={() => setUseCashback(!useCashback)} accessibilityRole="checkbox" accessibilityState={{ checked: useCashback }} style={{ minHeight: 48, flexDirection: 'row', alignItems: 'center', gap: 12 }}>
         <View style={{ width: 24, height: 24, borderRadius: 6, borderWidth: 2, borderColor: palette.deepIndigo, backgroundColor: useCashback ? palette.deepIndigo : 'transparent', alignItems: 'center', justifyContent: 'center' }}>
@@ -115,7 +115,7 @@ export function RideDetailScreen({ navigation, route }: NativeStackScreenProps<R
 
       <Pressable onPress={book} disabled={busy || count < 1} accessibilityRole="button"
         style={({ pressed }) => ({ backgroundColor: palette.deepIndigo, borderRadius: 16, height: 52, alignItems: 'center', justifyContent: 'center', opacity: busy || count < 1 ? 0.5 : pressed ? 0.9 : 1 })}>
-        {busy ? <ActivityIndicator color="#fff" /> : <Text style={{ color: '#fff', fontSize: 16, fontWeight: '700' }}>{count < 1 ? 'Choose a seat' : 'Book and pay'}</Text>}
+        {busy ? <ActivityIndicator color="#fff" /> : <Text style={{ color: '#fff', fontSize: 16, fontWeight: '700' }}>{count < 1 ? 'Choose a seat' : 'Book · pay after ride'}</Text>}
       </Pressable>
     </ScrollView>
   );

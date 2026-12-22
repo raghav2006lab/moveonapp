@@ -15,7 +15,7 @@ export class SettlementsService {
   /** Publisher / operator earnings dashboard. Every number is derived from completed bookings only. */
   async summary(userId: string) {
     const t = await this.pool.query(
-      `SELECT COALESCE(SUM(s.gross),0)::bigint gross, COALESCE(SUM(s.platform_fee),0)::bigint fees, COALESCE(SUM(s.net),0)::bigint net,
+      `SELECT COALESCE(SUM(s.gross),0)::bigint gross, COALESCE(SUM(s.platform_fee),0)::bigint fees, COALESCE(SUM(s.gross-s.platform_fee),0)::bigint net,
               COALESCE(SUM(s.net) FILTER (WHERE s.status='PENDING'),0)::bigint pending,
               COALESCE(SUM(s.net) FILTER (WHERE s.status='AVAILABLE'),0)::bigint available,
               COALESCE(SUM(s.net) FILTER (WHERE s.status='PAID'),0)::bigint paid,
@@ -23,7 +23,7 @@ export class SettlementsService {
          FROM settlements s WHERE ${OWNED}`, [userId]);
     const m = await this.pool.query(
       `SELECT to_char(date_trunc('month', b.completed_at AT TIME ZONE 'Asia/Kolkata'),'YYYY-MM') AS month,
-              SUM(s.gross)::bigint gross, SUM(s.platform_fee)::bigint fees, SUM(s.net)::bigint net, count(*)::int bookings
+              SUM(s.gross)::bigint gross, SUM(s.platform_fee)::bigint fees, SUM(s.gross-s.platform_fee)::bigint net, count(*)::int bookings
          FROM settlements s JOIN bookings b ON b.id=s.booking_id
         WHERE ${OWNED} AND b.completed_at > now() - interval '12 months'
         GROUP BY 1 ORDER BY 1`, [userId]);
@@ -40,10 +40,10 @@ export class SettlementsService {
     const args: unknown[] = [userId]; let f = '';
     if (status) { args.push(status); f = `AND s.status = $2::settlement_status`; }
     const { rows } = await this.pool.query(
-      `SELECT s.id, s.booking_id, s.gross, s.platform_fee, s.net, s.status, s.available_at, s.paid_at, p.reference
+      `SELECT s.id, s.booking_id, s.cash_received,s.carried_in,s.carried_out,s.gross, s.platform_fee, s.net, s.status, s.available_at, s.paid_at, p.reference
          FROM settlements s LEFT JOIN payouts p ON p.id=s.payout_id
         WHERE ${OWNED} ${f} ORDER BY s.id DESC LIMIT 100`, args);
-    return rows.map((r) => ({ id: r.id, bookingId: r.booking_id, gross: +r.gross, platformFee: +r.platform_fee, net: +r.net, status: r.status, availableAt: r.available_at, paidAt: r.paid_at, payoutReference: r.reference }));
+    return rows.map((r) => ({ id: r.id, bookingId: r.booking_id, cashReceived:+r.cash_received, carriedIn:+r.carried_in, carriedOut:+r.carried_out,gross: +r.gross, platformFee: +r.platform_fee, net: +r.net, status: r.status, availableAt: r.available_at, paidAt: r.paid_at, payoutReference: r.reference }));
   }
 
   async queue() {

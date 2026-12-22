@@ -147,7 +147,7 @@ export class ListingsService {
     if (!Number.isInteger(amount) || amount < 0 || !Number.isInteger(seats) || seats < 1) throw new BadRequestException('Invalid amount or seats');
     let rule: FeeRule;
     const c = await this.pool.connect();
-    try { rule = await this.fees.resolveRule(c, { category, cityId, vehicleType, operatorId }); } finally { c.release(); }
+    try { rule = category!=='BUS'?{kind:'PERCENT',basisPoints:500}:await this.fees.resolveRule(c, { category, cityId, vehicleType, operatorId }); } finally { c.release(); }
     const r = previewPlatformFee({ category, rule, amount, seats });
     return { listedAmount: amount, platformFee: r.platformFee, youReceive: r.publisherReceives, rule };
   }

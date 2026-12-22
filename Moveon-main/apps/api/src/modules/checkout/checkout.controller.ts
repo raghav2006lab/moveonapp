@@ -13,8 +13,4 @@ export class CheckoutController {
     return this.checkout.createBooking(u.sub, dto);
   }
 
-  @Post('bookings/:id/retry-payment')
-  retry(@CurrentUser() u: JwtPayload, @Param('id') id: string) {
-    return this.checkout.retryPayment(u.sub, id);
-  }
 }

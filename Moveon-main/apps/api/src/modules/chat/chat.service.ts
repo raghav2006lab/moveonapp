@@ -44,7 +44,7 @@ export class ChatService {
   }
 
   private chatOpen(r: any) {
-    return ['CONFIRMED', 'COMPLETED'].includes(r.booking_status) && r.payment_status === 'SUCCESS' && r.in_window;
+    return ['CONFIRMED', 'COMPLETED'].includes(r.booking_status) && r.in_window;
   }
 
   private async assertNotBlocked(a: string, b: string) {
@@ -68,7 +68,7 @@ export class ChatService {
     if (!r || (r.passenger_id !== userId && r.owner_id !== userId)) throw new NotFoundException('Booking not found');
     const ex = await this.pool.query(`SELECT id FROM conversations WHERE booking_id=$1 AND kind='BOOKING'`, [bookingId]);
     if (ex.rows[0]) return { conversationId: ex.rows[0].id as string };
-    if (!this.chatOpen(r)) throw new ConflictException('Chat opens once a booking is confirmed and paid, and closes 48 hours after departure');
+    if (!this.chatOpen(r)) throw new ConflictException('Chat opens once a booking is confirmed, and closes 48 hours after departure');
     await this.assertNotBlocked(r.passenger_id, r.owner_id);
     const ins = await this.pool.query(
       `INSERT INTO conversations (kind, booking_id, user_a, user_b) VALUES ('BOOKING',$1,$2,$3)
@@ -246,7 +246,7 @@ export class ChatService {
     requireUuid(bookingId, 'Booking');
     const r = await this.bookingParty(bookingId);
     if (!r || (r.passenger_id !== userId && r.owner_id !== userId)) throw new NotFoundException('Booking not found');
-    if (r.booking_status !== 'CONFIRMED' || r.payment_status !== 'SUCCESS' || !r.in_window) throw new ConflictException('Calling is available for confirmed, paid, upcoming trips');
+    if (r.booking_status !== 'CONFIRMED' || !r.in_window) throw new ConflictException('Calling is available for confirmed, upcoming trips');
     if (!this.calls.supported)
       throw new HttpException({ statusCode: 501, supported: false, message: 'Masked calling is not available yet. Please use in-app chat.' }, HttpStatus.NOT_IMPLEMENTED);
     await this.assertNotBlocked(r.passenger_id, r.owner_id);

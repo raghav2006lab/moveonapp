@@ -12,7 +12,7 @@ export default function Gate({ children }: { children: React.ReactNode }) {
   const [code, setCode] = useState('');
   const [data, setData] = useState<string>();
   const request = useCallback<Request>(async (path, body) => {
-    const res = await fetch(base + '/admin/' + path, {
+    const res = await fetch(base + (path.startsWith('payments/') ? '/' : '/admin/') + path, {
       method: body ? 'POST' : 'GET', cache: 'no-store',
       headers: { Authorization: 'Bearer ' + data, 'Content-Type': 'application/json' },
       body: body ? JSON.stringify(body) : undefined,

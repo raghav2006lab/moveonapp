@@ -1,0 +1,11 @@
+# Post-trip payments
+
+Run migration 015 after 014 in a test database. Existing prepaid bookings need reconciliation before switching a live fleet. Keep the restricted OTP deployment in health-only mode during setup.
+
+1. Reserve seats without a charge. Verify the passenger PIN at boarding. Location sharing is independent of boarding.
+2. Changes require passenger acceptance of the exact proposed version. A changed stop is a label only. Navigation coordinates remain the original ones. End the passenger journey to freeze the amount.
+3. For cash, only the publisher or operator can acknowledge the amount received. A ₹220 cash fare with no wallet discount leaves ₹11 due at 5%. A subsequent ₹200 digital ride creates a ₹179 payout after withholding ₹10 plus ₹11. Bus operators retain contracted pricing. Cash-only publishers require separate collection of outstanding balances.
+4. Keep UPI_MERCHANT_VPA and PAYMENT_WEBHOOK_SECRET unset until an acquiring partner has approved the flow. Selecting UPI locks cash confirmation. Failed or ambiguous transfers require support reconciliation before another payment. Never infer success from opening a UPI app.
+5. Implement the bank-specific adapter outside the mobile client. Verify the bank signature and settled merchant, amount, reference and status with the bank before sending POST /payments/receipt. Use x-moveon-signature with the lowercase hex HMAC-SHA256 over the exact UTF-8 body using a dedicated random server secret of at least 32 characters. The internal body carries status SUCCESS, currency INR, vpa, integer amount in paise, ref matching the QR tr and unique transaction. Preserve transaction IDs on retries. This is an internal contract, not a bank webhook format.
+6. Settlement entries calculate what is owed. A bank transfer or partner payout integration and reconciliation are still required. Record the actual bank reference only after transfer. Refunds require manual review. Test duplicates, incorrect amounts, failed transfers, delayed confirmations, refunds and payout holds before launch.
+7. Missed rides can be reported after a ten-minute wait or after a publisher cancellation. Review both accounts and valid reasons in Admin Reports. Decisions record zero, ₹20 or ₹30. Collection is disabled pending policy, appeal and local eligibility checks.

@@ -1,5 +1,5 @@
 export function missingConfiguration(env: NodeJS.ProcessEnv) {
-  const required = ['DATABASE_URL','JWT_SECRET','TRIP_OTP_SECRET','RAZORPAY_KEY_ID','RAZORPAY_KEY_SECRET',
+  const required = ['DATABASE_URL','JWT_SECRET','TRIP_OTP_SECRET','UPI_MERCHANT_VPA',
     'PAYMENT_WEBHOOK_SECRET','FAST2SMS_API_KEY','FAST2SMS_SENDER_ID','TWOFACTOR_API_KEY',
     'FAST2SMS_SOS_MESSAGE_ID','FAST2SMS_SOS_LOCATION_MESSAGE_ID',
     'MAPBOX_TOKEN','AWS_REGION','S3_BUCKET','PUBLIC_BASE_URL','ADMIN_ORIGIN'];
@@ -8,8 +8,7 @@ export function missingConfiguration(env: NodeJS.ProcessEnv) {
     if ((env[k]?.trim().length ?? 0) < 32) invalid.add(k);
   }
   if (env.JWT_SECRET === env.TRIP_OTP_SECRET) invalid.add('TRIP_OTP_SECRET');
-  if (env.RAZORPAY_LIVE !== 'true') invalid.add('RAZORPAY_LIVE');
-  if (!env.RAZORPAY_KEY_ID?.startsWith('rzp_live_')) invalid.add('RAZORPAY_KEY_ID');
+  if ((env.PAYMENT_WEBHOOK_SECRET?.length ?? 0)<32) invalid.add('PAYMENT_WEBHOOK_SECRET');
   if (env.OUTBOX_WORKER !== 'on') invalid.add('OUTBOX_WORKER');
   for (const key of ['ADMIN_ORIGIN','PUBLIC_BASE_URL']) {
     try {

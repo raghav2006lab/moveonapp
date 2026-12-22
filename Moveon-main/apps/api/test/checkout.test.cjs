@@ -1,75 +1,20 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { createHmac } = require('node:crypto');
-const { RazorpayGateway } = require('../dist/apps/api/src/modules/checkout/payment.gateway');
-const { PaymentsController } = require('../dist/apps/api/src/modules/checkout/payments.controller');
 
-process.env.RAZORPAY_LIVE = 'false';
-process.env.RAZORPAY_KEY_ID = 'rzp_test_example';
-process.env.RAZORPAY_KEY_SECRET = 'fake';
-process.env.PAYMENT_WEBHOOK_SECRET = 'fixture';
-const order = { amount: 20000, paymentId: 'row', bookingId: 'booking' };
-
-test('order uses paise and the payment row as its receipt', async t => {
-  t.mock.method(global, 'fetch', async (url, options) => {
-    assert.equal(url, 'https://api.razorpay.com/v1/orders');
-    const body = JSON.parse(options.body);
-    assert.equal(body.receipt, 'row');
-    assert.equal(body.amount, 20000);
-    assert.equal(body.currency, 'INR');
-    return Response.json({ ...body, id: 'order_123' });
-  });
-  assert.deepEqual(await new RazorpayGateway().createOrder(order), { orderId: 'order_123' });
+const {verifyReceipt}=require('../dist/apps/api/src/modules/checkout/payment.gateway');
+test('only signed INR success for the configured merchant is accepted',()=>{
+const key='x'.repeat(40);
+process.env.PAYMENT_WEBHOOK_SECRET=key;
+process.env.UPI_MERCHANT_VPA='test@bank';
+const verify=(overrides={},secret=key)=>{
+const raw=Buffer.from(JSON.stringify({amount:10000,transaction:'12345678',ref:'b'.repeat(32),currency:'INR',status:'SUCCESS',vpa:'test@bank',...overrides}));
+return verifyReceipt(raw,createHmac('sha256',secret).update(raw).digest('hex'));
+};
+assert.equal(verify().amount,10000);
+assert.throws(()=>verify({},'bad'));
+for(const fields of [{currency:'USD'},{status:'PENDING'},{vpa:'other@bank'},{amount:0}])assert.throws(()=>verify(fields));
 });
-
-test('rejects mismatched order amounts', async t => {
-  t.mock.method(global, 'fetch', async () => Response.json({ id: 'order_123', amount: 1, currency: 'INR' }));
-  await assert.rejects(new RazorpayGateway().createOrder(order), /Invalid gateway order/);
-});
-
-function capture(amount, valid = true) {
-  const entity = { id: 'pay_123', order_id: 'order_123', status: 'captured', amount, currency: 'INR' };
-  const rawBody = Buffer.from(JSON.stringify({ event: 'payment.captured', payload: { payment: { entity } } }));
-  const signature = createHmac('sha256', 'fixture').update(rawBody).digest('hex');
-  return { rawBody, headers: { 'x-razorpay-signature': valid ? signature : 'invalid' } };
-}
-
-test('only a signed capture for the stored amount confirms payment', async () => {
-  const calls = [];
-  const pool = { query: async (_, args) => {
-    assert.deepEqual(args, ['order_123']);
-    return { rows: [{ id: 'row', booking_id: 'booking', amount: 20000 }] };
-  }};
-  const controller = new PaymentsController(pool, { markPaymentSuccess: (...args) => calls.push(args) }, {});
-  await assert.rejects(controller.webhook(capture(20000, false)), /Bad signature/);
-  await assert.rejects(controller.webhook(capture(1)), /Amount mismatch/);
-  assert.deepEqual(calls, []);
-  await controller.webhook(capture(20000));
-  assert.deepEqual(calls, [['booking', 'row', 'pay_123']]);
-});
-
-test('refund retries reuse the refund row ID and signed confirmations require a matching record', async t => {
-  const { RazorpayRefunds } = require('../dist/apps/api/src/modules/refunds/razorpay');
-  const entity = {id:'rfnd_123', payment_id:'pay_123', status:'processed', currency:'INR',amount:20000};
-  const refundId = 'refund-row-123';
-  const fetchMock = t.mock.method(global,'fetch',async (_,options) => {
-    assert.equal(options.headers['X-Refund-Idempotency'],refundId);
-    return Response.json(entity);
-  });
-  for (let i=0;i<2;i++) await new RazorpayRefunds().refund({refundId,amount:20000,gatewayPaymentId:'pay_123'});
-  assert.equal(fetchMock.mock.callCount(),2);
-  const calls = [];
-  const pool = {query:async (_,params) => ({rows:params[2]===20000 ? [{payment_id:'row'}] : []})};
-  const controller = new PaymentsController(pool,{}, {markRefunded:id => calls.push(id)});
-  const callback = amount => {
-    const rawBody = Buffer.from(JSON.stringify({event:'refund.processed',payload:{refund:{entity:{...entity,amount}}}}));
-    return {rawBody,headers:{'x-razorpay-signature':createHmac('sha256','fixture').update(rawBody).digest('hex')}};
-  };
-  await assert.rejects(controller.webhook(callback(100)),/reconciliation/);
-  await controller.webhook(callback(20000));
-  assert.deepEqual(calls,['row']);
-});
-
 test('SMS failures are never reported as sent', async t => {
   const { Fast2SmsSender } = require('../dist/apps/api/src/modules/outbox/fast2sms');
   Object.assign(process.env,{FAST2SMS_API_KEY:'fake',FAST2SMS_SENDER_ID:'MOVETR',FAST2SMS_SOS_MESSAGE_ID:'40002',TWOFACTOR_API_KEY:'fixture',TWOFACTOR_OTP_TEMPLATE:''});
@@ -106,8 +51,8 @@ test('private S3 upload policy limits file size, encryption and key', async () =
 
 test('production checks flag test mode and missing worker without printing credentials', () => {
   const {missingConfiguration} = require('../dist/apps/api/src/readiness');
-  const issues = missingConfiguration({ RAZORPAY_KEY_ID: 'rzp_test_example', JWT_SECRET: 'fixture' });
-  assert.ok(issues.includes('RAZORPAY_KEY_ID'));
+  const issues = missingConfiguration({ JWT_SECRET: 'fixture' });
+  assert.ok(issues.includes('UPI_MERCHANT_VPA'));
   assert.ok(issues.includes('OUTBOX_WORKER'));
   assert.ok(issues.includes('JWT_SECRET'));
   assert.ok(!JSON.stringify(issues).includes('fixture'));

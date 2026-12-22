@@ -18,7 +18,7 @@ export class TicketsService {
     return q.rows.map((r) => r.seat_label);
   }
 
-  /** Issued only for a paid, confirmed bus booking that actually holds every seat it paid for. */
+  /** Issued only for a confirmed bus booking that actually holds every seat it paid for. */
   async ticket(passengerId: string, bookingId: string) {
     const q = await this.pool.query(
       `SELECT b.listing_id, b.booking_status, b.payment_status, b.seats_count, l.origin_name, l.dest_name, l.departs_at, o.company_name
@@ -26,7 +26,7 @@ export class TicketsService {
         WHERE b.id=$1 AND b.passenger_id=$2 AND b.category='BUS'`, [bookingId, passengerId]);
     const b = q.rows[0];
     if (!b) throw new NotFoundException('Ticket not found');
-    if (b.booking_status !== 'CONFIRMED' || b.payment_status !== 'SUCCESS') throw new ConflictException('Ticket is available only for a paid, confirmed booking');
+    if (b.booking_status !== 'CONFIRMED') throw new ConflictException('Ticket is available only for a confirmed booking');
     const seats = await this.heldSeats(this.pool, b.listing_id, bookingId);
     if (seats.length !== b.seats_count) throw new ConflictException('Your seats could not be confirmed. Please contact support.');
     return { bookingId, qr: ticketToken(bookingId, b.listing_id), operator: b.company_name, from: b.origin_name, to: b.dest_name, departsAt: b.departs_at, seats };
@@ -44,7 +44,7 @@ export class TicketsService {
       const b = q.rows[0];
       if (!b || b.listing_id !== l.id || !signatureValid(parsed.signature, parsed.bookingId, l.id))
         throw new BadRequestException('This ticket is not valid for this bus');
-      if (b.booking_status !== 'CONFIRMED' || b.payment_status !== 'SUCCESS') throw new ConflictException('Booking is cancelled, unpaid or already completed');
+      if (b.booking_status !== 'CONFIRMED') throw new ConflictException('Booking is cancelled or already completed');
       const hours = (Date.now() - new Date(l.departs_at).getTime()) / 3600e3;
       if (hours < -OPENS_HOURS_BEFORE || hours > CLOSES_HOURS_AFTER) throw new ConflictException('Boarding is not open for this journey');
       const seats = await this.heldSeats(c, l.id, parsed.bookingId);

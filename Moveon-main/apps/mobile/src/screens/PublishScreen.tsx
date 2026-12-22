@@ -60,10 +60,10 @@ export function PublishScreen() {
   const preview = useMemo(() => {
     const rupees = Number(amount);
     if (!Number.isFinite(rupees) || rupees < 0) return null;
-    return previewPlatformFee({ category: cat, rule: DEFAULT_FEE_RULES[cat], amount: inr(rupees) * (seats), seats });
+    return previewPlatformFee({ category: cat, rule: {kind:'PERCENT',basisPoints:500}, amount: inr(rupees) * (seats), seats });
   }, [amount, cat, seats]);
 
-  const feeLabel = cat === 'TAXI' ? 'Platform fee (₹20 per completed seat)' : 'Platform fee (5%)';
+  const feeLabel = 'Platform fee (5%)';
   const gross = inr(Number(amount) || 0) * (seats);
 
   return (

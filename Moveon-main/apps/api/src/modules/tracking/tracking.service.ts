@@ -46,10 +46,10 @@ export class TrackingService {
        'seats',b.seats_count,'boarded',b.pickup_verified_at IS NOT NULL) ORDER BY b.id)
        FILTER (WHERE b.id IS NOT NULL),'[]'::jsonb) AS passengers
        FROM listings l LEFT JOIN bus_operators bo ON bo.id=l.operator_id
-       LEFT JOIN bookings b ON b.listing_id=l.id AND b.booking_status='CONFIRMED' AND b.payment_status='SUCCESS'
+       LEFT JOIN bookings b ON b.listing_id=l.id AND b.booking_status='CONFIRMED' AND b.payment_status IN ('SUCCESS','PENDING')
        LEFT JOIN users u ON u.id=b.passenger_id
        WHERE coalesce(l.publisher_id,bo.owner_user_id)=$1 AND l.trip_status NOT IN ('COMPLETED','CANCELLED')
-       AND l.departs_at >= now()-interval '12 hours'
+       AND (l.departs_at >= now()-interval '12 hours' OR b.dropped_at IS NOT NULL)
        GROUP BY l.id ORDER BY l.departs_at LIMIT 50`, [userId]);
     return result.rows;
   }
@@ -61,13 +61,13 @@ export class TrackingService {
         `SELECT l.id, l.trip_status, l.departs_at, COALESCE(l.publisher_id, bo.owner_user_id) AS owner_id,
                 (l.departs_at - interval '${START_WINDOW_BEFORE_MIN} minutes' <= now()
                  AND l.departs_at + interval '${START_WINDOW_AFTER_HOURS} hours' > now()) AS in_window,
-                (SELECT count(*) FROM bookings b WHERE b.listing_id=l.id AND b.booking_status='CONFIRMED' AND b.payment_status='SUCCESS')::int AS passengers
+                (SELECT count(*) FROM bookings b WHERE b.listing_id=l.id AND b.booking_status='CONFIRMED' AND b.dropped_at IS NULL)::int AS passengers
            FROM listings l LEFT JOIN bus_operators bo ON bo.id=l.operator_id WHERE l.id=$1 FOR UPDATE OF l`, [listingId]);
       const l = q.rows[0];
       if (!l || l.owner_id !== userId) throw new NotFoundException('Trip not found');
       if (['COMPLETED', 'CANCELLED'].includes(l.trip_status)) throw new ConflictException('This trip is not active');
       if (!l.in_window) throw new ConflictException(`Live tracking can start ${START_WINDOW_BEFORE_MIN} minutes before departure`);
-      if (l.passengers < 1) throw new ConflictException('No confirmed, paid passengers on this trip');
+      if (l.passengers < 1) throw new ConflictException('No confirmed passengers on this trip');
 
       const cur = await c.query(`SELECT ended_at FROM tracking_sessions WHERE listing_id=$1 FOR UPDATE`, [listingId]);
       if (cur.rows[0] && !cur.rows[0].ended_at) return { active: true, alreadyActive: true, passengers: l.passengers };
@@ -79,7 +79,7 @@ export class TrackingService {
       await c.query(
         `INSERT INTO notifications (user_id, kind, title, body)
          SELECT b.passenger_id,'TRACKING','Your ride is on the way','Live location is now available in your booking'
-           FROM bookings b WHERE b.listing_id=$1 AND b.booking_status='CONFIRMED' AND b.payment_status='SUCCESS'`, [listingId]);
+           FROM bookings b WHERE b.listing_id=$1 AND b.booking_status='CONFIRMED' AND b.payment_status IN ('SUCCESS','PENDING')`, [listingId]);
       return { active: true, alreadyActive: false, passengers: l.passengers };
     });
   }
@@ -138,7 +138,7 @@ export class TrackingService {
     requireUuid(listingId, 'Trip');
     const q = await this.pool.query(
       `SELECT COALESCE(l.publisher_id, bo.owner_user_id) AS owner_id, s.ended_at, s.started_at, s.last_ping_at,
-              (SELECT count(*) FROM bookings b WHERE b.listing_id=l.id AND b.booking_status='CONFIRMED' AND b.payment_status='SUCCESS')::int AS passengers
+              (SELECT count(*) FROM bookings b WHERE b.listing_id=l.id AND b.booking_status='CONFIRMED' AND b.dropped_at IS NULL)::int AS passengers
          FROM listings l LEFT JOIN bus_operators bo ON bo.id=l.operator_id LEFT JOIN tracking_sessions s ON s.listing_id=l.id WHERE l.id=$1`, [listingId]);
     const r = q.rows[0];
     if (!r || r.owner_id !== userId) throw new NotFoundException('Trip not found');
@@ -150,11 +150,11 @@ export class TrackingService {
   private async passengerContext(userId: string, bookingId: string) {
     requireUuid(bookingId, 'Booking');
     const q = await this.pool.query(
-      `SELECT b.passenger_id, b.booking_status, b.payment_status, b.pickup_verified_at,
+      `SELECT b.dropped_at,b.passenger_id, b.booking_status, b.payment_status, b.pickup_verified_at,
               l.id AS listing_id, l.origin_name, l.origin_lat, l.origin_lng, l.dest_name, l.dest_lat, l.dest_lng
          FROM bookings b JOIN listings l ON l.id=b.listing_id WHERE b.id=$1`, [bookingId]);
     const r = q.rows[0];
-    if (!r || r.passenger_id !== userId || r.booking_status !== 'CONFIRMED' || r.payment_status !== 'SUCCESS') throw new NotFoundException('Booking not found');
+    if (!r || r.passenger_id !== userId || r.dropped_at || r.booking_status !== 'CONFIRMED') throw new NotFoundException('Booking not found');
     return r;
   }
 
@@ -214,14 +214,14 @@ export class TrackingService {
   /** Unauthenticated view for someone a passenger shared their trip with. Minimal: position, route ends, ETA. */
   async publicLive(token: string) {
     const q = await this.pool.query(
-      `SELECT b.booking_status, b.payment_status, b.pickup_verified_at, l.id AS listing_id,
+      `SELECT b.dropped_at,b.booking_status, b.payment_status, b.pickup_verified_at, l.id AS listing_id,
               l.origin_name, l.dest_name, l.dest_lat, l.dest_lng
          FROM trip_shares s JOIN bookings b ON b.id=s.booking_id JOIN listings l ON l.id=b.listing_id
         WHERE s.token_hash=$1 AND s.expires_at > now()`, [sha(typeof token === 'string' ? token : '')]);
     const r = q.rows[0];
     if (!r) throw new NotFoundException('Link expired or invalid');
     const base = { from: r.origin_name, to: r.dest_name };
-    if (r.booking_status !== 'CONFIRMED' || r.payment_status !== 'SUCCESS') return { ...base, tracking: 'ENDED' as const };
+    if (r.dropped_at || r.booking_status !== 'CONFIRMED') return { ...base, tracking: 'ENDED' as const };
     const sq = await this.pool.query(
       `SELECT ended_at, last_lat, last_lng, last_ping_at, EXTRACT(EPOCH FROM (now() - last_ping_at))::int AS age_s,
               EXTRACT(EPOCH FROM last_ping_at)::bigint AS ping_epoch FROM tracking_sessions WHERE listing_id=$1`, [r.listing_id]);

@@ -69,7 +69,6 @@ require('node:test')('migrated database: settings, booking, driver tools and com
   });
   const checkout = new (load('checkout/checkout.service').CheckoutService)(
     pool,
-    new (load('checkout/payment.gateway').DevPaymentGateway)(),
     fees,
   );
   const community=new (load('my-bookings/community').Community)(pool);
@@ -95,7 +94,7 @@ require('node:test')('migrated database: settings, booking, driver tools and com
     null,
     new (load('cashback/cashback.service').CashbackService)(),
   );
-  await bookings.markPaymentSuccess(bookingId, pay.id, 'pay_test');
+  assert.equal((await db.query('SELECT payment_status FROM bookings WHERE id=$1',[bookingId])).rows[0].payment_status,'PENDING');
   await assert.rejects(community.review(passenger,{id:bookingId,rating:5}));
   assert.equal((await db.query("select * from ride_alerts where kind='REMINDER'")).rows.length,2);
   await community.register(passenger,{token:'ExponentPushToken[abcde]'});
@@ -131,13 +130,32 @@ require('node:test')('migrated database: settings, booking, driver tools and com
   await chat.send(driver, conversationId, { text: 'At pickup', clientId: 'message-123' });
   assert.equal((await chat.messages(rider, conversationId, {}))[0].body, 'At pickup');
   const trips = new (load('safety/trips.service').TripsService)(pool);
-  await assert.rejects(bookings.completeBooking(bookingId), /Verify pickup/);
+  await assert.rejects(bookings.dropoff(bookingId), /Verify pickup/);
   const { otp } = await trips.getOtp(rider, bookingId);
   assert.ok((await trips.verifyOtp(driver, bookingId, otp)).verified);
   await tracking.end(driver, listingId);
   await db.query("UPDATE listings SET departs_at=now()-interval '1 hour' WHERE id=$1", [listingId]);
-  assert.equal((await bookings.completeBooking(bookingId)).platformFee, 1000);
-  assert.ok((await bookings.completeBooking(bookingId)).alreadyCompleted);
+
+  const controller=new (load('checkout/payments.controller').PaymentsController)(pool,bookings);
+  const act=(action,sub=rider,data={})=>controller.manage(bookingId,action,{sub},data);
+  process.env.UPI_MERCHANT_VPA='test@bank';
+  process.env.PAYMENT_WEBHOOK_SECRET='x'.repeat(40);
+  await act('offer',driver,{extra:1000,stop:'New stop'});
+  const offerVersion=(await act('status')).proposal.version;
+  await assert.rejects(act('accept',driver,{version:offerVersion}));
+  await act('reject',rider,{version:offerVersion});
+  await assert.rejects(act('upi'));
+  await bookings.dropoff(bookingId);
+  await assert.rejects(act('cash',rider,{amount:20000}));
+  await act('upi');
+  await assert.rejects(act('cash',driver,{amount:20000}));
+  const status=await act('status');
+  assert.ok(status.qr.startsWith('data:image/png'));
+  const receipt={method:'UPI',ref:pay.id.replaceAll('-',''),transaction:'txn123',amount:20000};
+  await assert.rejects(bookings.collect(bookingId,{...receipt,amount:1}));
+  assert.equal((await bookings.collect(bookingId,receipt)).platformFee,1000);
+  assert.ok((await bookings.collect(bookingId,receipt)).alreadyCompleted);
+
   assert.equal((await community.profile(user)).pending[0].id,bookingId);
   await assert.rejects(community.review(host,{id:bookingId,rating:5}));
   await community.review(user,{id:bookingId,rating:5,comment:'On time'});
@@ -205,9 +223,7 @@ require('node:test')('migrated database: settings, booking, driver tools and com
   assert.equal(offer.allowsFullVehicle,true);
   const taxiCheckout = new (load('checkout/checkout.service').CheckoutService)(
     pool,
-    new (load('checkout/payment.gateway').DevPaymentGateway)(),
     fees,
-    null,
     wallet,
   );
   const order = await taxiCheckout.createBooking(rider, {
@@ -222,6 +238,55 @@ require('node:test')('migrated database: settings, booking, driver tools and com
     checkout.createBooking(rider, { listingId: ride.listingId, seats: 1, idempotencyKey: 'extra-seat' }),
     /Not enough seats/,
   );
+
+  const fresh=async key=>{
+   const listing=await listings.publish(driver, {
+    category: 'TAXI',
+    vehicleId: taxi.id,
+    cityId: cities[0].id,
+    allowsFullVehicle: true,
+    origin: { name: 'Delhi', lat: 28.61, lng: 77.2 },
+    dest: { name: 'Chandigarh', lat: 30.73, lng: 76.78 },
+    totalSeats: 4,
+    pricePerSeat: 20000,
+    departsAt: new Date(Date.now() + 600000).toISOString(),
+  });
+
+   return (await checkout.createBooking(rider,{listingId:listing.listingId,seats:1,idempotencyKey:key})).bookingId;
+  };
+  const board=async id=>{
+    const {otp}=await trips.getOtp(rider,id);
+    assert.ok((await trips.verifyOtp(driver,id,otp)).verified);
+  };
+  const cashId=await fresh('cash-test');
+  await board(cashId);
+  const change=(action,sub,data={})=>controller.manage(cashId,action,{sub},data);
+  await change('offer',driver,{extra:2000,stop:'Bus stand'});
+  const {version}=(await change('status',rider)).proposal;
+  await change('accept',rider,{version});
+  await assert.rejects(change('accept',rider,{version}));
+  await bookings.dropoff(cashId);
+  const cash=await change('cash',driver,{amount:22000});
+  assert.equal(cash.net,0);
+  assert.equal(cash.due,1100);
+  assert.equal((await change('cash',driver,{amount:22000})).alreadyCompleted,true);
+  const online=await fresh('next-test');
+  await board(online);
+  await bookings.dropoff(online);
+  await controller.manage(online,'upi',passenger,{});
+  const ref=(await db.query('select gateway_order_id as ref from payments where booking_id=$1',[online])).rows[0].ref;
+  const paid=await bookings.collect(online,{method:'UPI',transaction:'test-next',amount:20000,ref});
+  assert.equal(paid.net,17900);
+  assert.equal(paid.due,0);
+  const absent=await fresh('missed-test');
+  const report=()=>controller.manage(absent,'report',user,{note:'Waited at pickup'});
+  await assert.rejects(report());
+  await db.query("UPDATE listings SET departs_at=now()-interval '15 minutes' WHERE id=(select listing_id from bookings where id=$1)",[absent]);
+  await report();
+  await assert.rejects(report());
+  await assert.rejects(controller.review(absent,user,{fine:3000,decision:'self review'}));
+  await controller.review(absent,host,{fine:2000,decision:'Confirmed after review'});
+  assert.equal((await controller.manage(absent,'status',passenger,{})).fine,2000);
   await db.query("UPDATE bookings SET payment_status='REFUNDED' WHERE id=$1",[bookingId]);
   assert.equal(await wallet.balance(host.sub),0);
 });

@@ -35,7 +35,7 @@ export default function Reports() {
   }
   const record = selected?.report ?? selected?.dispute;
   return <>
-    <h2>Case review</h2>
+    <RideReports/><h2>Case review</h2>
     {['reports','disputes'].map(s => <button key={s} disabled={busy || section===s} onClick={() => {setRows([]); select(undefined); setSection(s); setError('');}}>{s}</button>)}
     <p role="alert">{error}</p>
     {record && <article className="card">
@@ -59,4 +59,24 @@ export default function Reports() {
     {rows.map(r => <section key={r.id} className="card"><b>{r.kind} · {r.status}</b> · {new Date(r.createdAt ?? r.created_at).toLocaleString()}
       <button disabled={busy} onClick={() => inspect(r.id)}>View case</button></section>)}
   </>;
+}
+
+function RideReports(){
+ const request=useAdmin();
+ const [cases,show]=useState<any[]>([]);
+ const [error,fail]=useState('');
+ async function load(){
+ try{show(await request('payments/reports'));fail('')}catch(e){fail(String(e))}
+ }
+ async function review(id:string,fine:number){
+ const decision=window.prompt('Explain the decision. Check both accounts and any valid reason before assigning a fine.');
+ if(!decision||!window.confirm('Record ₹'+fine/100+' for '+id+'?'))return;
+ try{await request('payments/'+id+'/review',{fine,decision});await load()}catch(e){fail(String(e))}
+ }
+ return <><h2>Missed rides</h2><button onClick={load}>Load pending reports</button>
+ <p role="alert">{error}</p>
+ {cases.map(r=><article className="card" key={r.booking_id}>
+ <b>{r.reason} · {r.booking_id}</b><p>{r.note}</p><p>Reported account · {r.subject}</p>
+ {[0,2000,3000].map(fine=><button key={fine} onClick={()=>review(r.booking_id,fine)}>{fine?'Record ₹'+fine/100:'Dismiss'}</button>)}
+ </article>)}</>
 }

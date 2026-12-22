@@ -27,7 +27,7 @@ export class TripsService {
          FROM bookings b JOIN listings l ON l.id=b.listing_id WHERE b.id=$1`, [bookingId]);
     const b = rows[0];
     if (!b || b.passenger_id !== passengerId) throw new NotFoundException('Booking not found');
-    if (b.booking_status !== 'CONFIRMED' || b.payment_status !== 'SUCCESS') throw new ConflictException('Booking is not confirmed and paid');
+    if (b.booking_status !== 'CONFIRMED') throw new ConflictException('Booking is not confirmed');
     if (['COMPLETED', 'CANCELLED'].includes(b.trip_status)) throw new ConflictException('Trip is not active');
     if (new Date(b.departs_at).getTime() - Date.now() > OTP_WINDOW_HOURS * 3600e3) throw new ConflictException(`Trip OTP is available ${OTP_WINDOW_HOURS} hours before departure`);
     return { otp: tripOtp(bookingId) };
@@ -39,12 +39,13 @@ export class TripsService {
     return withTransaction(this.pool, async (c) => {
       const q = await c.query(
         `SELECT b.id, b.passenger_id, b.booking_status, b.payment_status, b.otp_attempts, b.pickup_verified_at,
-                l.id AS listing_id, l.publisher_id, bo.owner_user_id AS operator_owner
+                l.trip_status,l.departs_at,l.id AS listing_id, l.publisher_id, bo.owner_user_id AS operator_owner
            FROM bookings b JOIN listings l ON l.id=b.listing_id LEFT JOIN bus_operators bo ON bo.id=l.operator_id
           WHERE b.id=$1 FOR UPDATE OF b`, [bookingId]);
       const b = q.rows[0];
       if (!b || (b.publisher_id !== publisherId && b.operator_owner !== publisherId)) throw new ForbiddenException('Not allowed');
-      if (b.booking_status !== 'CONFIRMED' || b.payment_status !== 'SUCCESS') throw new ConflictException('Booking is not confirmed and paid');
+      if (b.booking_status !== 'CONFIRMED') throw new ConflictException('Booking is not confirmed');
+      if (!['SCHEDULED','STARTED','IN_PROGRESS'].includes(b.trip_status) || new Date(b.departs_at).getTime()-Date.now()>OTP_WINDOW_HOURS*3600000) throw new ConflictException('Outside pickup window');
       if (b.pickup_verified_at) return { verified: true, alreadyVerified: true };
       if (b.otp_attempts >= MAX_OTP_ATTEMPTS) throw new HttpException('Too many incorrect attempts. Contact support.', HttpStatus.TOO_MANY_REQUESTS);
 

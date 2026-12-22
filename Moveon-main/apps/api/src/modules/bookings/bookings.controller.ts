@@ -20,7 +20,7 @@ export class BookingsController {
     const r = rows[0];
     const isOwner = r && (r.publisher_id === user.sub || r.operator_owner === user.sub);
     if (!r || !(isOwner || user.roles.includes('ADMIN'))) throw new ForbiddenException('Not allowed');
-    return this.bookings.completeBooking(id);
+    return this.bookings.dropoff(id);
   }
 
   /** Passenger who made the booking, the listing owner, or an ADMIN may cancel. */
@@ -33,6 +33,6 @@ export class BookingsController {
     const r = rows[0];
     const allowed = r && (r.passenger_id === user.sub || r.publisher_id === user.sub || r.operator_owner === user.sub || user.roles.includes('ADMIN'));
     if (!allowed) throw new ForbiddenException('Not allowed');
-    return this.bookings.cancelBooking(id, { allowBoarded: user.roles.includes('ADMIN') });
+    return this.bookings.cancelBooking(id, { actor:user.sub, allowBoarded: user.roles.includes('ADMIN') });
   }
 }

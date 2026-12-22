@@ -1,3 +1,4 @@
+import { TripPayment } from './TripPayment';
 import React, { useCallback, useRef, useState } from 'react';
 import { Alert, AppState, Button, Text, TextInput, View } from 'react-native';
 import { useFocusEffect } from '@react-navigation/native';
@@ -20,8 +21,7 @@ function Rider({ person, reload }: { person: Passenger; reload: () => void }) {
   async function submit() {
     setBusy(true);
     try {
-      if (person.boarded) await post('/bookings/' + person.id + '/complete');
-      else {
+      {
         const r = await post<{ verified: boolean; attemptsLeft: number }>(
           '/trips/' + person.id + '/verify-otp',
           { code },
@@ -41,18 +41,8 @@ function Rider({ person, reload }: { person: Passenger; reload: () => void }) {
       <Text style={{ color: t.text }}>
         {person.name} · {person.seats} seat(s) · {person.id.slice(-6)}
       </Text>
-      {person.boarded ? (
-        <Button
-          disabled={busy}
-          title="Complete journey"
-          onPress={() =>
-            Alert.alert('Has this passenger reached the destination?', 'Completion records earnings.', [
-              { text: 'Cancel' },
-              { text: 'Complete', onPress: submit },
-            ])
-          }
-        />
-      ) : (
+      <TripPayment driver id={person.id} boarded={person.boarded} reload={reload}/>
+      {!person.boarded && (
         <>
           <TextInput
             keyboardType="number-pad"
@@ -63,7 +53,7 @@ function Rider({ person, reload }: { person: Passenger; reload: () => void }) {
             placeholderTextColor={t.sub}
             style={{ color: t.text, padding: 12, backgroundColor: t.bg, borderRadius: 10 }}
           />
-          <Button title="Verify pickup" disabled={busy || !/^\d{4}$/.test(code)} onPress={submit} />
+          <Button title="Verify PIN and start ride" disabled={busy || !/^\d{4}$/.test(code)} onPress={submit} />
         </>
       )}
       <Button title={tools ? 'Hide chat and SOS' : 'Chat and SOS'} onPress={() => show(!tools)} />
