@@ -5,6 +5,9 @@ on:
     branches: [main]
     paths:
       - '.github/workflows/moveon-ios.yml'
+      - 'Moveon-main/apps/mobile/App.tsx'
+      - 'Moveon-main/apps/mobile/src/config.ts'
+      - 'Moveon-main/apps/mobile/src/screens/PublishScreen.tsx'
       - 'Moveon-main/apps/mobile/src/assistant/**'
       - 'Moveon-main/apps/mobile/src/screens/AssistantScreen.tsx'
       - 'Moveon-main/apps/mobile/src/components/Community.tsx'
@@ -20,6 +23,7 @@ jobs:
         working-directory: Moveon-main/apps/mobile
     env:
       EXPO_NO_TELEMETRY: '1'
+      EXPO_PUBLIC_API_URL: https://moveon-api-1ihc.onrender.com
       COCOAPODS_DISABLE_STATS: 'true'
       EXPO_PUBLIC_RAZORPAY_LIVE: 'false'
     steps:

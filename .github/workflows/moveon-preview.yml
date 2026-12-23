@@ -5,6 +5,9 @@ on:
     branches: [main]
     paths:
       - '.github/workflows/moveon-preview.yml'
+      - 'Moveon-main/apps/mobile/App.tsx'
+      - 'Moveon-main/apps/mobile/src/config.ts'
+      - 'Moveon-main/apps/mobile/src/screens/PublishScreen.tsx'
       - 'Moveon-main/apps/mobile/src/assistant/**'
       - 'Moveon-main/apps/mobile/src/screens/AssistantScreen.tsx'
       - 'Moveon-main/apps/mobile/src/components/Community.tsx'
@@ -20,7 +23,7 @@ jobs:
         working-directory: Moveon-main
     env:
       EXPO_NO_TELEMETRY: '1'
-      EXPO_PUBLIC_API_URL: ${{ vars.MOVEON_PREVIEW_API_URL }}
+      EXPO_PUBLIC_API_URL: https://moveon-api-1ihc.onrender.com
       EXPO_PUBLIC_RAZORPAY_LIVE: 'false'
       EXPO_PUBLIC_RAZORPAY_KEY_ID: ${{ vars.MOVEON_TEST_KEY_ID }}
     steps:
