@@ -86,3 +86,21 @@ test('restricted provider checks use a sample route and read back the uploaded m
   maps.eta=async()=>{throw Error('secret token')};
   assert.equal(await checkProviders(maps,storage,env),'MoveOn checks | Mapbox=FAILED | S3=FAILED');
 });
+
+test('search preview rejects stale tokens and requires explicit opt-in', async t => {
+  const { SearchService } = require('../dist/apps/api/src/modules/listings/search.service');
+  const prev = process.env;
+  t.after(() => { process.env = prev; });
+  process.env = {...prev, MOVEON_HEALTH_ONLY:'true', MOVEON_OTP_TEST_PHONE:'9876543210', MOVEON_SEARCH_PREVIEW:'false'};
+  let calls = 0;
+  const service = new SearchService({query:async (_, args) => {
+    calls++;
+    assert.deepEqual(args,['old-user','+919876543210']);
+    return {rowCount:0};
+  }});
+  await assert.rejects(service.search('old-user',{}), /preview restricted/);
+  assert.equal(calls,0);
+  process.env.MOVEON_SEARCH_PREVIEW='true';
+  await assert.rejects(service.search('old-user',{}), /preview restricted/);
+  assert.equal(calls,1);
+});

@@ -9,7 +9,7 @@ const num = (v?: string) => (v === undefined || v === '' ? undefined : Number(v)
 @Controller()
 @UseGuards(JwtAuthGuard)
 export class ListingsController {
-  constructor(private listings: ListingsService, private search: SearchService) {}
+  constructor(private listings: ListingsService) {}
 
   @Get('listings/options')
   options(@CurrentUser() u: JwtPayload) {
@@ -25,6 +25,13 @@ export class ListingsController {
   feePreview(@Query() q: Record<string, string>) {
     return this.listings.feePreview(q.category as any, Number(q.amount), Number(q.seats ?? 1), q.cityId, q.vehicleType, q.operatorId);
   }
+
+}
+
+@Controller()
+@UseGuards(JwtAuthGuard)
+export class SearchController {
+  constructor(private search: SearchService) {}
 
   @Get('search')
   find(@CurrentUser() u: JwtPayload, @Query() q: Record<string, string>) {

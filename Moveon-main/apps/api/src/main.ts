@@ -14,16 +14,29 @@ import { AuthModule } from './modules/auth/auth.module';
 @Module({ imports: [DbModule, AuthModule], controllers: [HealthController] })
 class OtpPreviewModule {}
 
+import { SearchController } from './modules/listings/listings.controller';
+import { SearchService } from './modules/listings/search.service';
+
+@Module({
+  imports: [DbModule, AuthModule],
+  controllers: [HealthController, SearchController],
+  providers: [SearchService],
+})
+class SearchPreviewModule {}
+
 async function bootstrap() {
   // First deployment can verify PostgreSQL without exposing development providers.
   const restricted = process.env.MOVEON_HEALTH_ONLY === 'true';
   const preview = restricted && !!process.env.MOVEON_OTP_TEST_PHONE && otpConfigured();
-  if (preview) {
+  const search = preview && process.env.MOVEON_SEARCH_PREVIEW === 'true';
+  if (search) {
+    Logger.warn('Restricted search preview. Test phone login and ride search only.');
+  } else if (preview) {
     Logger.warn('Restricted OTP preview. Only health checks and test phone login are enabled.');
   } else if (restricted) {
     Logger.warn('Health checks only. Business endpoints and background workers are disabled.');
   }
-  const root = preview ? OtpPreviewModule : restricted ? HealthOnlyModule : (await import('./app.module')).AppModule;
+  const root = search ? SearchPreviewModule : preview ? OtpPreviewModule : restricted ? HealthOnlyModule : (await import('./app.module')).AppModule;
   const app = await NestFactory.create(root, { rawBody: true });
   app.useGlobalFilters(new AppExceptionFilter());
   app.enableCors({ origin: process.env.ADMIN_ORIGIN || process.env.NODE_ENV !== 'production' });
