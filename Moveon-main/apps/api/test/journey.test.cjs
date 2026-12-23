@@ -83,7 +83,22 @@ require('node:test')('migrated database: settings, booking, driver tools and com
   await community.route(passenger,{id:listingId,remove:true});
   assert.equal((await community.profile(passenger)).routes.length,0);
   await db.query("UPDATE listings SET departs_at=now()+interval '1 hour' WHERE id=$1",[listingId]);
-  const dto = { listingId, seats: 1, idempotencyKey: 'test-booking' };
+  const previewSearch = new (load('listings/search.service').SearchService)(pool);
+  const previous = process.env;
+  let selected;
+  try {
+    process.env = { ...previous, MOVEON_HEALTH_ONLY:'true', MOVEON_SEARCH_PREVIEW:'true',
+      MOVEON_OTP_TEST_PHONE:'8888888888' };
+    const route = { fromLat:28.61, fromLng:77.2, toLat:30.73, toLng:76.78, seats:1, sort:'price' };
+    await assert.rejects(previewSearch.search(driver, route), /preview restricted/);
+    [selected] = await previewSearch.search(rider, route);
+    assert.equal(selected?.listingId, listingId);
+    assert.equal(selected.availableSeats, 2);
+    assert.equal(selected.pricePerSeat, 20000);
+  } finally {
+    process.env = previous;
+  }
+  const dto = { listingId: selected.listingId, seats: 1, idempotencyKey: 'test-booking' };
   const { bookingId, payable } = await checkout.createBooking(rider, dto);
   assert.equal(payable, 20000);
   assert.equal((await checkout.createBooking(rider, dto)).replay, true);

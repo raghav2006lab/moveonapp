@@ -4,11 +4,12 @@ import { PG_POOL } from './db/db.module';
 
 @Controller('health')
 export class HealthController {
+  static mode = 'unknown';
   constructor(@Inject(PG_POOL) private pool: Pool) {}
 
   @Get()
   ok() {
-    return { status: 'ok', service: 'moveon-api' };
+    return { status: 'ok', service: 'moveon-api', mode: HealthController.mode };
   }
 
   @Get('ready')

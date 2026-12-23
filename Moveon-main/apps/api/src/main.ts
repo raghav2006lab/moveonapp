@@ -36,6 +36,7 @@ async function bootstrap() {
   } else if (restricted) {
     Logger.warn('Health checks only. Business endpoints and background workers are disabled.');
   }
+  HealthController.mode = search ? 'search-preview' : preview ? 'otp-preview' : restricted ? 'health-only' : 'full';
   const root = search ? SearchPreviewModule : preview ? OtpPreviewModule : restricted ? HealthOnlyModule : (await import('./app.module')).AppModule;
   const app = await NestFactory.create(root, { rawBody: true });
   app.useGlobalFilters(new AppExceptionFilter());
