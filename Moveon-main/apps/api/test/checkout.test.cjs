@@ -64,3 +64,25 @@ test('readiness fails when migrations are missing and succeeds when present', as
   await assert.rejects(health.ready(), /migrations pending/);
   assert.deepEqual(await new HealthController({query:async()=>({rowCount:1})}).ready(),{status:'ready'});
 });
+
+test('restricted provider checks use a sample route and read back the uploaded marker', async t => {
+  const {checkProviders} = require('../dist/apps/api/src/provider-check');
+  const env={MAPBOX_TOKEN:'example',AWS_REGION:'test',S3_BUCKET:'test',AWS_ACCESS_KEY_ID:'example',AWS_SECRET_ACCESS_KEY:'example'};
+  const maps={eta:async()=>({distanceMeters:200,durationSeconds:60}),route:async()=>[{},{}]};
+  const storage={presignUpload:async()=>({uploadUrl:'upload',fields:{key:'docs/_moveon-check/connection.txt'}}),presignDownload:async()=>'read'};
+  let marker;
+  const request=t.mock.method(global,'fetch',async(url,opts)=>{
+    if(url==='upload'){
+      marker=await opts.body.get('file').text();
+      return new Response(null,{status:204});
+    }
+    return new Response(marker);
+  });
+  assert.equal(await checkProviders(maps,storage,{}),'MoveOn checks | Mapbox=MISSING | S3=MISSING');
+  assert.equal(request.mock.callCount(),0);
+  assert.equal(await checkProviders(maps,storage,env),'MoveOn checks | Mapbox=OK | S3=OK');
+  assert.equal(marker,'MoveOn storage check');
+  request.mock.mockImplementation(async()=>new Response(null,{status:403}));
+  maps.eta=async()=>{throw Error('secret token')};
+  assert.equal(await checkProviders(maps,storage,env),'MoveOn checks | Mapbox=FAILED | S3=FAILED');
+});

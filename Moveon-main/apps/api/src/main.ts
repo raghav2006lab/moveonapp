@@ -28,5 +28,9 @@ async function bootstrap() {
   app.useGlobalFilters(new AppExceptionFilter());
   app.enableCors({ origin: process.env.ADMIN_ORIGIN || process.env.NODE_ENV !== 'production' });
   await app.listen(Number(process.env.PORT ?? 3000), '0.0.0.0');
+  if (restricted && process.env.MOVEON_CHECK_PROVIDERS === "true") {
+    void import("./provider-check").then(m => m.checkProviders()).then(result => Logger.log(result))
+      .catch(() => Logger.warn("MoveOn checks unavailable"));
+  }
 }
 bootstrap();
