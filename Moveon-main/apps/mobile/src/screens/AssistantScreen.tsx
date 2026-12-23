@@ -1,3 +1,5 @@
+import { guidance, predict } from '../assistant/intent';
+import { queryFor, shortlist } from '../assistant/search';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
@@ -23,16 +25,7 @@ import { API_CONFIGURED } from '../config';
 import { searchRides, type Ride } from '../api/listings';
 import { RideCard } from '../components/RideCard';
 import { demoRides } from '../data/demo';
-import {
-  fields,
-  questions,
-  interpret,
-  missing,
-  selection,
-  slots,
-  type Draft,
-  type Trip,
-} from '../assistant/trip';
+import { fields, questions, interpret, missing, selection, slots, type Draft, type Trip } from '../assistant/trip';
 
 const names = {
   to: 'Going to',
@@ -55,7 +48,7 @@ const modes = Object.keys(categoryMeta) as CategoryKey[];
 const describe = (q: Draft) => ({
   to: q.to?.name,
   from: q.from?.name,
-  category: q.category && categoryMeta[q.category].label,
+  category: q.category === 'ANY' ? 'Any transport' : q.category && categoryMeta[q.category].label,
   date: q.date,
   time: q.time?.label,
   seats: q.seats?.toString(),
@@ -67,6 +60,7 @@ export function AssistantScreen({ navigation }: NativeStackScreenProps<RootStack
   const [q, setQ] = useState<Draft>({});
   const [text, setText] = useState('');
   const [notice, setNotice] = useState('');
+  const [guide, setGuide] = useState<ReturnType<typeof guidance>>();
   const [last, setLast] = useState('');
   const [hindi, setHindi] = useState(false);
   const [listening, setListening] = useState(false);
@@ -79,17 +73,19 @@ export function AssistantScreen({ navigation }: NativeStackScreenProps<RootStack
   const scroll = useRef<ScrollView>(null);
   const field = missing(q);
   const labels = describe(q);
-  const question = field
-    ? (hindi ? prompts : questions)[field]
-    : error
-      ? 'Search failed. Check your connection and try again.'
-      : !results
-        ? 'Looking for rides…'
-        : !results.length
-          ? 'No matches. Tap a detail above to change your search.'
-          : API_CONFIGURED
-            ? 'Tap a ride or say “first ride” to review seats and payment.'
-            : 'Practice results only. No seats can be booked in demo mode.';
+  const question = guide
+    ? guide[hindi ? 3 : 2]
+    : field
+      ? (hindi ? prompts : questions)[field]
+      : error
+        ? 'Search failed. Check your connection and try again.'
+        : !results
+          ? 'Looking for rides…'
+          : !results.length
+            ? 'No matches. Tap a detail above to change your search.'
+            : API_CONFIGURED
+              ? 'Tap a ride or say “first ride” to review seats and payment.'
+              : 'Practice results only. No seats can be booked in demo mode.';
   const locale = hindi ? 'hi-IN' : 'en-IN';
   const speak = useCallback(
     (line: string) => {
@@ -132,8 +128,7 @@ export function AssistantScreen({ navigation }: NativeStackScreenProps<RootStack
     setListening(false);
   });
   useSpeechRecognitionEvent('error', (e) => {
-    if (recording.current && e.error !== 'aborted')
-      setNotice('Voice unavailable. Try typing or tap an answer.');
+    if (recording.current && e.error !== 'aborted') setNotice('Voice unavailable. Try typing or tap an answer.');
     recording.current = false;
     setListening(false);
   });
@@ -147,13 +142,13 @@ export function AssistantScreen({ navigation }: NativeStackScreenProps<RootStack
       await Speech.stop();
       const permission = await mic.requestPermissionsAsync();
       if (!active.current || AppState.currentState === 'background') return;
-      if (!permission.granted || !mic.isRecognitionAvailable()) {
+      if (!permission.granted || !mic.isRecognitionAvailable() || !mic.supportsOnDeviceRecognition()) {
         setNotice('Voice unavailable. You can type or tap an answer.');
         return;
       }
       recording.current = true;
       setListening(true);
-      mic.start({ lang: locale, interimResults: true, continuous: false });
+      mic.start({ requiresOnDeviceRecognition: true, lang: locale, interimResults: true, continuous: false });
     } catch {
       recording.current = false;
       setListening(false);
@@ -166,34 +161,10 @@ export function AssistantScreen({ navigation }: NativeStackScreenProps<RootStack
     const trip = q as Trip;
     let current = true;
     const { from, to, date, category, seats, time } = trip;
-    const matches = (ride: Ride) => {
-      const instant = new Date(new Date(ride.departsAt).getTime() + 19800000);
-      const minute = instant.getUTCHours() * 60 + instant.getUTCMinutes();
-      return (
-        Number.isFinite(+instant) &&
-        instant.toISOString().slice(0, 10) === date &&
-        minute >= time.start &&
-        minute < time.end &&
-        ride.category === category &&
-        ride.availableSeats >= seats &&
-        (!API_CONFIGURED || !ride.isDemo)
-      );
-    };
     async function load() {
       try {
         const rides: Ride[] = API_CONFIGURED
-          ? await searchRides({
-              from,
-              to,
-              date,
-              category,
-              seats,
-              startMinute: time.start,
-              endMinute: time.end,
-              sort: 'earliest',
-              radiusKm: 25,
-              verifiedOnly: false,
-            })
+          ? await searchRides(queryFor(trip))
           : demoRides
               .filter((r) => r.from === from.name && r.to === to.name && date === dateIST(1))
               .map((r) => ({
@@ -211,7 +182,7 @@ export function AssistantScreen({ navigation }: NativeStackScreenProps<RootStack
                 pickupDistanceKm: 0,
                 dropDistanceKm: 0,
               }));
-        if (current) setResults(rides.filter(matches));
+        if (current) setResults(shortlist(trip, rides, API_CONFIGURED));
       } catch {
         if (current) setError(true);
       }
@@ -222,6 +193,7 @@ export function AssistantScreen({ navigation }: NativeStackScreenProps<RootStack
     };
   }, [q, field, attempt]);
   function clearResults() {
+    setGuide(undefined);
     setError(false);
     setResults(undefined);
     setText('');
@@ -230,6 +202,18 @@ export function AssistantScreen({ navigation }: NativeStackScreenProps<RootStack
   }
   function send(value: string) {
     if (!value.trim()) return;
+    if (/[\u0900-\u097f]/.test(value)) setHindi(true);
+    const advice = guidance(value);
+    if (advice) {
+      silence();
+      setGuide(advice);
+      setLast(value.trim());
+      setText('');
+      setNotice('');
+      scroll.current?.scrollTo({ y: 0 });
+      return;
+    }
+    setGuide(undefined);
     const index = selection(value);
     if (results?.length && index !== undefined) {
       const ride = results[index];
@@ -247,6 +231,15 @@ export function AssistantScreen({ navigation }: NativeStackScreenProps<RootStack
       return;
     }
     const next = interpret(q, value.trim());
+    if (
+      predict(value) === 'fare' &&
+      (!next.notice || next.notice.startsWith('I couldn')) &&
+      !/earliest|नहीं|\b(not|nahi|nahin)\b/i.test(value)
+    ) {
+      next.q.cheapest = true;
+      if (next.notice.startsWith('I couldn'))
+        next.notice = 'I’ll show total fares for all passengers, lowest first.';
+    }
     clearResults();
     setNotice(next.notice);
     setQ(next.q);
@@ -261,7 +254,7 @@ export function AssistantScreen({ navigation }: NativeStackScreenProps<RootStack
   }
   const options =
     field === 'category'
-      ? modes.map((k) => categoryMeta[k].label)
+      ? [...modes.map((k) => categoryMeta[k].label), 'Any transport']
       : field === 'date'
         ? ['Today', 'Tomorrow', ...Array.from({ length: 5 }, (_, i) => dateIST(i + 2))]
         : field === 'time'
@@ -339,10 +332,13 @@ export function AssistantScreen({ navigation }: NativeStackScreenProps<RootStack
             {last}
           </Text>
         )}
-        {fields.some((k) => q[k] !== undefined) && (
+        {(fields.some((k) => q[k] !== undefined) || q.budgetPaise || q.cheapest) && (
           <View style={{ backgroundColor: t.surface, borderRadius: 18, padding: 14, gap: 6 }}>
             <Text style={{ color: t.sub, fontSize: 13 }}>YOUR TRIP · TAP TO CHANGE</Text>
             <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+              {q.budgetPaise !== undefined &&
+                chip('Total ≤ ' + rupees(q.budgetPaise) + ' ×', () => send('remove budget'))}
+              {q.cheapest && chip('Lowest fare first ×', () => send('earliest'))}
               {fields.map(
                 (k) =>
                   labels[k] &&
@@ -370,65 +366,84 @@ export function AssistantScreen({ navigation }: NativeStackScreenProps<RootStack
             {question}
           </Text>
           {field === 'to' && !last && (
-            <Text style={{ color: '#f1efff' }}>Tell me the full trip or answer one question at a time.</Text>
+            <Text style={{ color: '#f1efff' }}>
+              Tell me your trip or ask about a booking. Try “sabse sasti ride under ₹500”.
+            </Text>
           )}
         </View>
-        {!!notice && (
-          <Text accessibilityLiveRegion="polite" style={{ color: t.text }}>
-            {notice}
-          </Text>
-        )}
-        {field === 'to' && !q.from && chip('Try “' + example + '”', () => send(example))}
-        {field === 'from' || field === 'to' ? (
-          <ScrollView horizontal keyboardShouldPersistTaps="handled" contentContainerStyle={{ gap: 8 }}>
-            {options.map((o) => chip(o, () => send(o)))}
-          </ScrollView>
-        ) : (
-          <View style={{ flexDirection: 'row', gap: 8, flexWrap: 'wrap' }}>
-            {options.map((o) => chip(o, () => send(o)))}
+        {guide && (
+          <View style={{ gap: 8 }}>
+            {chip(guide[1], () => navigation.navigate('Tabs', { screen: guide[0] }), true)}
+            {chip('Continue trip search', () => setGuide(undefined))}
           </View>
         )}
-        {field === 'date' && (
-          <Text style={{ color: t.sub }}>Or type a date like 25 December. Times are in IST.</Text>
-        )}
-        {field === 'time' && (
-          <Text style={{ color: t.sub }}>A specific time searches the next 60 minutes.</Text>
-        )}
-        {!field && !results && !error && <ActivityIndicator color={t.primary} />}
-        {error &&
-          chip('Try again', () => {
-            clearResults();
-            retry((v) => v + 1);
-          })}
-        {!field && results && API_CONFIGURED && (
-          <Text style={{ color: t.sub }}>
-            Within 25 km of each city centre. You confirm the booking and payment yourself.
-          </Text>
-        )}
-        {results?.map((r, i) =>
-          r.isDemo ? (
-            <View
-              key={r.listingId}
-              style={{ padding: 16, backgroundColor: t.surface, borderRadius: 14, gap: 8 }}
-            >
-              <Text style={{ color: t.text, fontWeight: '700' }}>
-                Demo · {r.origin} → {r.destination}
+        {!guide && (
+          <>
+            {!!notice && (
+              <Text accessibilityLiveRegion="polite" style={{ color: t.text }}>
+                {notice}
               </Text>
-              <Text style={{ color: t.text }}>
-                {formatDeparture(r.departsAt)} · {rupees(r.pricePerSeat * (q.seats ?? 1))} total
+            )}
+            {field === 'to' && !last && (
+              <View style={{ flexDirection: 'row', gap: 6, flexWrap: 'wrap' }}>
+                {['Track my ride', 'Publish my ride', 'My bookings', 'Saved routes'].map((label) =>
+                  chip(label, () => send(label)),
+                )}
+              </View>
+            )}
+            {field === 'to' && !q.from && chip('Try “' + example + '”', () => send(example))}
+            {field === 'from' || field === 'to' ? (
+              <ScrollView horizontal keyboardShouldPersistTaps="handled" contentContainerStyle={{ gap: 8 }}>
+                {options.map((o) => chip(o, () => send(o)))}
+              </ScrollView>
+            ) : (
+              <View style={{ flexDirection: 'row', gap: 8, flexWrap: 'wrap' }}>
+                {options.map((o) => chip(o, () => send(o)))}
+              </View>
+            )}
+            {field === 'date' && (
+              <Text style={{ color: t.sub }}>Or type a date like 25 December. Times are in IST.</Text>
+            )}
+            {field === 'time' && (
+              <Text style={{ color: t.sub }}>A specific time searches the next 60 minutes.</Text>
+            )}
+            {!field && !results && !error && <ActivityIndicator color={t.primary} />}
+            {error &&
+              chip('Try again', () => {
+                clearResults();
+                retry((v) => v + 1);
+              })}
+            {!field && results && API_CONFIGURED && (
+              <Text style={{ color: t.sub }}>
+                Within 25 km of each city centre. Review and confirm your booking. Pay after the ride.
               </Text>
-            </View>
-          ) : (
-            <View key={r.listingId} style={{ gap: 6 }}>
-              <Text style={{ color: t.text, fontWeight: '700' }}>
-                Option {i + 1} · {rupees(r.pricePerSeat * (q.seats ?? 1))} before cashback
-              </Text>
-              <RideCard
-                ride={r}
-                onPress={() => navigation.navigate('RideDetail', { ride: r, seats: q.seats! })}
-              />
-            </View>
-          ),
+            )}
+            {results?.map((r, i) =>
+              r.isDemo ? (
+                <View
+                  key={r.listingId}
+                  style={{ padding: 16, backgroundColor: t.surface, borderRadius: 14, gap: 8 }}
+                >
+                  <Text style={{ color: t.text, fontWeight: '700' }}>
+                    Demo · {categoryMeta[r.category].label} · {r.origin} → {r.destination}
+                  </Text>
+                  <Text style={{ color: t.text }}>
+                    {formatDeparture(r.departsAt)} · {rupees(r.pricePerSeat * (q.seats ?? 1))} total
+                  </Text>
+                </View>
+              ) : (
+                <View key={r.listingId} style={{ gap: 6 }}>
+                  <Text style={{ color: t.text, fontWeight: '700' }}>
+                    Option {i + 1} · {rupees(r.pricePerSeat * (q.seats ?? 1))} before cashback
+                  </Text>
+                  <RideCard
+                    ride={r}
+                    onPress={() => navigation.navigate('RideDetail', { ride: r, seats: q.seats! })}
+                  />
+                </View>
+              ),
+            )}
+          </>
         )}
       </ScrollView>
       <View
@@ -442,7 +457,7 @@ export function AssistantScreen({ navigation }: NativeStackScreenProps<RootStack
         <Text style={{ fontSize: 12, color: t.sub }}>
           {listening
             ? 'Listening… Tap Stop, check the words, then send.'
-            : 'Voice uses your phone’s speech service. Check the words before sending.'}
+            : 'Voice requires offline speech support. Check your words before sending.'}
         </Text>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
           {chip(listening ? 'Stop' : 'Speak', () => void listen(), listening)}

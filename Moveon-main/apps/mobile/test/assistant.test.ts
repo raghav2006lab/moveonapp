@@ -55,9 +55,7 @@ describe('MoveOn trip assistant', () => {
     });
   });
   it('can retrain with reviewed examples', () => {
-    expect(train({ ...examples, TAXI: [...examples.TAXI, 'chauffeur'] })('I need a chauffeur')).toEqual([
-      'TAXI',
-    ]);
+    expect(train({ ...examples, TAXI: [...examples.TAXI, 'chauffeur'] })('I need a chauffeur')).toEqual(['TAXI']);
   });
   it('does not guess missing or conflicting transport', () => {
     expect(chat('Delhi by train').category).toBeUndefined();
@@ -92,4 +90,86 @@ it('only accepts explicit selections of displayed results', () => {
   expect(selection('option 2')).toBe(1);
   expect(selection('2 seats')).toBeUndefined();
   expect(selection('do not book the first ride')).toBeUndefined();
+});
+
+import { predict, guidance } from '../src/assistant/intent';
+import { shortlist, queryFor } from '../src/assistant/search';
+import type { Trip } from '../src/assistant/trip';
+import type { Ride } from '../src/api/listings';
+
+describe('MoveOn model · independent phrasing', () => {
+  const cases = {
+    search: ['book me a taxi to Delhi', 'mujhe kal sirsa jana hai', 'कल बस चाहिए'],
+    cancel: ['please cancel this ride', 'ticket cancel karna hai', 'मेरी यात्रा रद्द करो'],
+    publish: ['publish a new trip', 'ride publish karni hai', 'मेरी सीट खाली है'],
+    report: ['I want to make a complaint', 'driver abhi tak nahi aaya', 'यात्री अभी नहीं आया'],
+    track: ['where is the driver now', 'bhai driver kahan hai ab', 'गाड़ी कहाँ है'],
+    change: ['change the drop point', 'mera drop badlo', 'मुझे आगे उतरना है'],
+    payment: ['can I pay in cash', 'upi payment kaise karu', 'पैसे कट गए क्या करूं'],
+    bookings: ['show my bookings', 'mera pickup pin kya hai', 'मेरी बुकिंग दिखाओ'],
+    saved: ['open favourite routes', 'dobara book karna hai', 'पसंदीदा रास्ते दिखाओ'],
+    fare: ['compare ticket price', 'sabse sasta option', 'कितना किराया लगेगा'],
+  };
+  for (const [intent, items] of Object.entries(cases))
+    for (const item of items) it(item, () => expect(predict(item)).toBe(intent));
+  it('recognises the shortcuts', () => {
+    for (const label of ['Track my ride', 'Publish my ride', 'My bookings', 'Saved routes'])
+      expect(guidance(label), label).toBeDefined();
+  });
+  it('does not act on unknown and negative requests', () => {
+    for (const text of [
+      'quantum physics',
+      'please',
+      'do not cancel my ride',
+      'cancel',
+      'reset',
+      'constructor',
+      '2',
+      'do',
+      'दो',
+      'kal',
+      'tomorrow',
+      'Delhi',
+      'bus',
+      'car',
+      'bike',
+      'any time',
+      'subah',
+      '2 seats',
+    ])
+      expect(guidance(text), text).toBeUndefined();
+  });
+  it('compares whole-party prices without selecting a ride', () => {
+    const q = chat(
+      'Bhai kal Delhi jaana hai',
+      'Chandigarh se',
+      'jo sabse sasti ho 2 bande hain',
+      'subah 8 baje',
+      'under ₹500',
+    ) as Trip;
+    expect(missing(q)).toBeUndefined();
+    expect(queryFor(q)).toMatchObject({ category: undefined, sort: 'price', seats: 2, startMinute: 480 });
+    const ride = {
+      departsAt: q.date + 'T08:10:00+05:30',
+      availableSeats: 3,
+      pricePerSeat: 25000,
+      category: 'TAXI',
+      isDemo: false,
+    } as Ride;
+    expect(
+      shortlist(
+        q,
+        [
+          ride,
+          { ...ride, pricePerSeat: 25001 },
+          { ...ride, isDemo: true },
+          { ...ride, category: 'BIKE_POOL' },
+          { ...ride, pricePerSeat: 14000, category: 'BUS' },
+        ],
+        true,
+      ).map((r) => r.pricePerSeat),
+    ).toEqual([14000, 25000]);
+    expect(interpret(q, 'taxi', now).q.category).toBe('TAXI');
+    expect(interpret(q, 'remove budget', now).q.budgetPaise).toBeUndefined();
+  });
 });

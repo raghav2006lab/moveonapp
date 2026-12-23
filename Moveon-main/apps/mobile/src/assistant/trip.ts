@@ -6,7 +6,9 @@ export type Window = { label: string; start: number; end: number };
 export type Trip = {
   to: Place;
   from: Place;
-  category: CategoryKey;
+  category: CategoryKey | 'ANY';
+  cheapest?: boolean;
+  budgetPaise?: number;
   date: string;
   time: Window;
   seats: number;
@@ -77,9 +79,7 @@ const numbers: Record<string, string> = {
   छह: '6',
 };
 const days = 'sunday monday tuesday wednesday thursday friday saturday'.split(' ');
-const months = 'january february march april may june july august september october november december'.split(
-  ' ',
-);
+const months = 'january february march april may june july august september october november december'.split(' ');
 export const slots: Window[] = [
   { label: 'Morning', start: 300, end: 720 },
   { label: 'Afternoon', start: 720, end: 1020 },
@@ -98,6 +98,7 @@ export function interpret(old: Draft, input: string, now = Date.now()) {
     .toLowerCase()
     .replace(/[०-९]/g, (c) => String(c.charCodeAt(0) - 2406))
     .replace(/([ap])\.m\.?/g, '$1m')
+    .replace(/(\d),(?=\d{3}\b)/g, '$1')
     .replace(/[,.!?।]/g, ' ')
     .replace(/\s+/g, ' ')
     .trim();
@@ -105,7 +106,9 @@ export function interpret(old: Draft, input: string, now = Date.now()) {
     return { q: {}, notice: 'Search cleared. No bookings changed.' };
   if (/\b(cancel|refund|not|except|nahi|nahin)\b/.test(text))
     return fail('I can help find a ride. Tap a detail to change it or start again.');
-  const tokens = text.split(' ').map((w) => (Object.prototype.hasOwnProperty.call(aliases, w) ? aliases[w].toLowerCase() : w));
+  const tokens = text
+    .split(' ')
+    .map((w) => (Object.prototype.hasOwnProperty.call(aliases, w) ? aliases[w].toLowerCase() : w));
   const cities = tokens.flatMap((token, i) => {
     const city = CITIES.find((c) => c.name.toLowerCase() === token);
     return city ? [{ city, i }] : [];
@@ -128,6 +131,20 @@ export function interpret(old: Draft, input: string, now = Date.now()) {
     return fail('Choose a destination different from your pickup city.');
   }
   const labels = modes(text);
+  const cheap = /\b(cheap|cheapest|cheaper|sasti|sasta|saste|lowest price|lowest fare)\b|सस्ती|सस्ता|सस्ते/.test(text);
+  const budget = text.match(
+    /(?:₹|\brs\s*|\binr\s*|\bunder |\bbudget (?:of )?|\bup to |\bmax )\s*(\d+)|(?:^| )(\d+)\s*(?:rupees|rs\b|rupaye|रुपये|रुपए)/,
+  );
+  if (/no budget|remove budget|any price|बजट हटाओ/.test(text)) delete q.budgetPaise;
+  else if (budget) {
+    const amount = Number(budget[1] ?? budget[2]);
+    if (!Number.isSafeInteger(amount) || amount < 1 || amount > 1000000)
+      return fail('Enter a total budget in whole rupees.');
+    q.budgetPaise = amount * 100;
+  }
+  if (cheap || budget) q.cheapest = true;
+  if (/earliest|सबसे पहले/.test(text)) delete q.cheapest;
+  if (/any transport|any mode|कोई भी साधन/.test(text) || (cheap && !q.category)) q.category = 'ANY';
   if (labels.length > 1) {
     delete q.category;
     return fail('Which one transport option should I use?');
@@ -202,7 +219,7 @@ export function interpret(old: Draft, input: string, now = Date.now()) {
     .join(' ');
   const count =
     words.match(
-      /(?:^|\s)(\d+)\s*(?:seats?|passengers?|people|persons?|travellers?|log|सीट|लोग)(?:ों|ें)?(?= |$)/,
+      /(?:^|\s)(\d+)\s*(?:seats?|passengers?|people|persons?|travellers?|bande|banda|log|सीट|लोग)(?:ों|ें)?(?= |$)/,
     ) ??
     words.match(/\bfor (\d+)$/) ??
     (missing(q) === 'seats' ? words.match(/^(?:for )?(\d+)$/) : null);
