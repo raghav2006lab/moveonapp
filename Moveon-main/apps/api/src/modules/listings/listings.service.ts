@@ -61,7 +61,7 @@ export class ListingsService {
       `SELECT c.id, c.name, c.state, cc.category FROM cities c JOIN city_categories cc ON cc.city_id=c.id
        WHERE c.active AND cc.enabled ORDER BY c.name`);
     const vehicles = await this.pool.query(
-      `SELECT id, registration_number AS label, is_commercial AS commercial FROM vehicles
+      `SELECT id, registration_number AS label, vehicle_type AS type, is_commercial AS commercial FROM vehicles
        WHERE owner_id=$1 AND status='VERIFIED' ORDER BY registration_number`, [userId]);
     return { cities: cities.rows, vehicles: vehicles.rows };
   }
@@ -101,6 +101,8 @@ export class ListingsService {
         const veh = v.rows[0];
         if (!veh) throw new NotFoundException('Vehicle not found');
         if (veh.status !== 'VERIFIED') throw new ForbiddenException('Vehicle is not verified');
+        if ((dto.category === 'BIKE_POOL') !== (veh.vehicle_type === 'BIKE'))
+          throw new BadRequestException('Select a vehicle matching the ride category');
         // Separation: personal categories only with private vehicles; taxi only with commercial vehicles.
         if (dto.category === 'TAXI' && !veh.is_commercial) throw new ForbiddenException('Taxi requires a commercial vehicle');
         if (dto.category !== 'TAXI' && veh.is_commercial) throw new ForbiddenException('Commercial vehicles cannot be used for private cost-sharing');

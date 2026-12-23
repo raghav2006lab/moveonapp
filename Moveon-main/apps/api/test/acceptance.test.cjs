@@ -1,0 +1,312 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { randomUUID } = require('node:crypto');
+const fs = require('node:fs');
+const { PGlite } = require('@electric-sql/pglite');
+const { pgcrypto } = require('@electric-sql/pglite/contrib/pgcrypto');
+const load = (p) => require('../dist/apps/api/src/' + p);
+
+// Disposable database and loopback only. Never inherit provider keys from a developer's shell.
+async function setup(t, preview = false) {
+  const original = process.env;
+  process.env = {
+    NODE_ENV: 'test',
+    JWT_SECRET: randomUUID(),
+    TRIP_OTP_SECRET: randomUUID(),
+    OUTBOX_WORKER: 'off',
+  };
+  t.after(() => {
+    process.env = original;
+  });
+  let phones;
+  if (preview) {
+    const config = {
+      DATABASE_URL: 'postgresql://localhost/neondb?sslmode=require',
+      MOVEON_SEARCH_PREVIEW: 'true',
+      MOVEON_HEALTH_ONLY: 'true',
+      MOVEON_OTP_TEST_PHONE: '9000000000',
+      MOVEON_UAT_DRIVER_PHONE: '9000000001',
+      TWOFACTOR_API_KEY: 'stub',
+      PAYMENT_WEBHOOK_SECRET: randomUUID(),
+    };
+    const { configureRidePreview } = load('ride-preview');
+    Object.assign(process.env, config);
+    assert.throws(() => configureRidePreview({ ...process.env, MOVEON_HEALTH_ONLY: 'false' }));
+    assert.throws(() =>
+      configureRidePreview({ ...process.env, MOVEON_UAT_DRIVER_PHONE: config.MOVEON_OTP_TEST_PHONE }),
+    );
+    phones = configureRidePreview(process.env);
+    assert.equal(new URL(process.env.DATABASE_URL).pathname, '/moveon_uat');
+    assert.equal(process.env.PAYMENT_WEBHOOK_SECRET, undefined);
+  }
+  const db = new PGlite({ extensions: { pgcrypto } });
+  const sql = async (statement, args) => {
+    const r = await db.query(statement, args);
+    return { ...r, rowCount: r.rows.length || r.affectedRows };
+  };
+  const id = async (...args) => (await sql(...args)).rows[0].id;
+  const dir = __dirname + '/../db/';
+  for (const f of fs
+    .readdirSync(dir)
+    .filter((f) => f.endsWith('.sql'))
+    .sort())
+    await db.exec('BEGIN;' + fs.readFileSync(dir + f, 'utf8') + '\nCOMMIT;');
+  const app = await require('@nestjs/core').NestFactory.create(
+    preview ? load('ride-preview.module').RidePreviewModule : load('app.module').AppModule,
+    { logger: false, abortOnError: false, rawBody: true },
+  );
+  t.after(async () => {
+    await app.close();
+    await db.close();
+  });
+  const pool = app.get(load('db/db.module').PG_POOL);
+  pool.query = sql;
+  pool.connect = async () => ({ query: sql, release() {} });
+  if (preview) {
+    const { seedRidePreview } = load('ride-preview');
+    await db.exec(
+      "CREATE TABLE schema_migrations(name TEXT PRIMARY KEY); INSERT INTO schema_migrations VALUES('015_dropoff.sql')",
+    );
+    await assert.rejects(seedRidePreview(pool, phones), /Refusing/);
+    // Only substitute the isolated PGlite database name after checking the refusal.
+    const fixture = {
+      connect: async () => ({
+        release() {},
+        query: (q, args) => sql(q.replace('current_database()', "'moveon_uat'"), args),
+      }),
+    };
+    await seedRidePreview(fixture, phones);
+    await seedRidePreview(fixture, phones);
+  }
+  const codes = new Map();
+  app.get(load('modules/auth/sms.provider').SMS_PROVIDER).send = async (phone, code) => codes.set(phone, code);
+  app.useGlobalFilters(new (load('common/app-exception.filter').AppExceptionFilter)());
+  await app.listen(0, '127.0.0.1');
+  const url = await app.getUrl();
+  const accounts = {};
+  async function api(role, path, body, status = body ? 201 : 200) {
+    const { statusCode: responseStatus, data } = await new Promise((resolve, reject) => {
+      const req = require('node:http').request(
+        url + '/' + path,
+        {
+          method: body ? 'POST' : 'GET',
+          headers: {
+            'Content-Type': 'application/json',
+            ...(role ? { Authorization: 'Bearer ' + accounts[role].token } : {}),
+          },
+        },
+        (res) => {
+          let raw = '';
+          res.on('data', (chunk) => (raw += chunk));
+          res.on('end', () => {
+            try {
+              resolve({ statusCode: res.statusCode, data: JSON.parse(raw || 'null') });
+            } catch (e) {
+              reject(e);
+            }
+          });
+        },
+      );
+      req.on('error', reject);
+      req.end(body ? JSON.stringify(body) : undefined);
+    });
+    assert.equal(
+      responseStatus,
+      status,
+      role + ' ' + path + ' returned ' + responseStatus + ' ' + (data?.message || ''),
+    );
+    return data;
+  }
+  return { api, accounts, id, sql, codes, phones };
+}
+test('MoveOn role acceptance over HTTP', async (t) => {
+  const { api, accounts, id, sql, codes } = await setup(t);
+  const roles = [
+    'PASSENGER',
+    'CARPOOL_PUBLISHER',
+    'TAXI_DRIVER',
+    'BIKE_PUBLISHER',
+    'BUS_OPERATOR',
+    'COMMUTE_COORDINATOR',
+    'ADMIN',
+    'SUPPORT',
+    'VERIFICATION_STAFF',
+  ];
+  for (const [i, role] of roles.entries()) {
+    const phone = '+91900000000' + i;
+    const uid = await id('INSERT INTO users(phone) VALUES($1) RETURNING id', [phone]);
+    if (i) await sql("INSERT INTO user_roles(user_id,role,status) VALUES($1,$2,'VERIFIED')", [uid, role]);
+    await api(null, 'auth/otp/request', { phone });
+    const login = await api(null, 'auth/otp/verify', { phone, code: codes.get(phone) });
+    assert.equal(login.userId, uid);
+    assert.ok(login.roles.includes(role));
+    accounts[role] = login;
+  }
+  const rider = 'PASSENGER',
+    owner = 'CARPOOL_PUBLISHER',
+    other = 'COMMUTE_COORDINATOR';
+  const search = 'search?fromLat=28.61&fromLng=77.2&toLat=30.73&toLng=76.78&seats=1&sort=price';
+  await t.test('guest and staff access matrix', async () => {
+    await api(null, search, null, 401);
+    for (const role of roles) {
+      await api(role, 'admin/settings/cities', null, role === 'ADMIN' ? 200 : 403);
+      await api(
+        role,
+        'admin/verification/queue',
+        null,
+        ['ADMIN', 'VERIFICATION_STAFF'].includes(role) ? 200 : 403,
+      );
+      await api(role, 'admin/chats/support', null, ['ADMIN', 'SUPPORT'].includes(role) ? 200 : 403);
+    }
+  });
+  const cityId = await id("INSERT INTO cities(name,state,active) VALUES('Delhi','Delhi',true) RETURNING id");
+  const route = {
+    cityId,
+    origin: { name: 'Delhi', lat: 28.61, lng: 77.2 },
+    dest: { name: 'Chandigarh', lat: 30.73, lng: 76.78 },
+    pricePerSeat: 20000,
+    totalSeats: 1,
+    departsAt: new Date(Date.now() + 600000).toISOString(),
+  };
+  const listings = {};
+  const publish = async (role, category) => {
+    await sql('INSERT INTO city_categories(city_id,category,enabled) VALUES($1,$2,true)', [cityId, category]);
+    const dto = { ...route, category };
+    if (category === 'BUS') {
+      dto.operatorId = await id(
+        "INSERT INTO bus_operators(owner_user_id,company_name,status) VALUES($1,'Test bus','VERIFIED') returning id",
+        [accounts[role].userId],
+      );
+      dto.seatLabels = ['A1'];
+      await sql(
+        "INSERT INTO fee_rules(category,operator_id,kind,basis_points) VALUES('BUS',$1,'OPERATOR_PERCENT',500)",
+        [dto.operatorId],
+      );
+    } else {
+      dto.vehicleId = await id(
+        "INSERT INTO vehicles(owner_id,vehicle_type,registration_number,seats,status,is_commercial) VALUES($1,$2,$3,$4,'VERIFIED',$5) returning id",
+        [
+          accounts[role].userId,
+          category === 'BIKE_POOL' ? 'BIKE' : 'CAR',
+          category,
+          category === 'BIKE_POOL' ? 2 : 4,
+          category === 'TAXI',
+        ],
+      );
+    }
+    await api(rider, 'listings', dto, 403);
+    if (category === 'BIKE_POOL' || category === 'CAR_POOL') {
+      const wrong = await id(
+        "INSERT INTO vehicles(owner_id,vehicle_type,registration_number,seats,status) VALUES($1,$2,$3,2,'VERIFIED') RETURNING id",
+        [accounts[role].userId, category === 'BIKE_POOL' ? 'CAR' : 'BIKE', 'ALT' + category],
+      );
+      await api(role, 'listings', { ...dto, vehicleId: wrong }, 400);
+    }
+    const { listingId } = await api(role, 'listings', dto);
+    listings[category] = listingId;
+    assert.ok((await api(rider, search)).some((x) => x.listingId === listingId));
+    assert.ok(!(await api(role, search)).some((x) => x.listingId === listingId));
+    await api(
+      role,
+      'checkout/bookings',
+      { listingId, seats: 1, seatLabels: ['A1'], idempotencyKey: randomUUID() },
+      403,
+    );
+  };
+  for (const [index, cat] of ['CAR_POOL', 'TAXI', 'BIKE_POOL', 'BUS', 'OFFICE_COMMUTE'].entries())
+    await t.test('publish, discover and prevent self-booking ' + cat, () =>
+      publish(index === 4 ? owner : roles[index + 1], cat),
+    );
+  const book = (role, category, status = 201, key = randomUUID()) =>
+    api(
+      role,
+      'checkout/bookings',
+      { listingId: listings[category], seats: 1, seatLabels: ['A1'], idempotencyKey: key },
+      status,
+    );
+  await t.test('bus seat reservation, manifest privacy and duplicate seat', async () => {
+    await book(rider, 'BUS');
+    await book(other, 'BUS', 409);
+    const manifest = 'bus/listings/' + listings.BUS + '/manifest';
+    await api('BUS_OPERATOR', manifest);
+    await api(rider, manifest, null, 403);
+  });
+  await t.test('cancellation returns inventory', async () => {
+    const { bookingId } = await book(rider, 'TAXI');
+    await api(other, 'bookings/' + bookingId + '/cancel', {}, 403);
+    await api(rider, 'bookings/' + bookingId + '/cancel', {});
+    await book(other, 'TAXI');
+  });
+  await t.test('private booking, chat, pickup PIN, fare consent and cash settlement', async () => {
+    const key = randomUUID();
+    const { bookingId: b } = await book(rider, 'CAR_POOL', 201, key);
+    assert.equal((await book(rider, 'CAR_POOL', 201, key)).bookingId, b);
+    await book(other, 'CAR_POOL', 409);
+    await api(rider, 'my/bookings/' + b);
+    await api(other, 'my/bookings/' + b, null, 404);
+    const { conversationId } = await api(rider, 'chats/bookings/' + b, {});
+    const messages = 'chats/' + conversationId + '/messages';
+    await api(owner, messages, { text: 'At pickup', clientId: randomUUID() });
+    assert.equal((await api(rider, messages))[0].body, 'At pickup');
+    await api(other, messages, null, 404);
+    const pin = 'trips/' + b + '/otp',
+      verify = 'trips/' + b + '/verify-otp';
+    await api(owner, pin, null, 404);
+    const { otp } = await api(rider, pin);
+    await api(rider, verify, { code: otp }, 403);
+    assert.equal((await api(owner, verify, { code: otp === '0000' ? '1111' : '0000' })).verified, false);
+    await api(owner, verify, { code: otp });
+    const pay = (role, action, data = {}, status = 201) => api(role, 'payments/' + b + '/' + action, data, status);
+    await pay(owner, 'offer', { extra: 2000, stop: 'New stop' });
+    const { version } = (await pay(rider, 'status')).proposal;
+    await pay(rider, 'accept', { version });
+    await pay(rider, 'accept', { version }, 409);
+    await api(rider, 'bookings/' + b + '/complete', {}, 403);
+    await api(owner, 'bookings/' + b + '/complete', {});
+    await pay(rider, 'cash', { amount: 22000 }, 409);
+    assert.equal((await pay(owner, 'cash', { amount: 22000 })).due, 1100);
+    assert.ok((await pay(rider, 'status')).paid);
+  });
+});
+
+test('restricted two-phone preview from login to reservation', async (t) => {
+  const { api, accounts, codes, phones } = await setup(t, true);
+  await api(null, 'auth/otp/request', { phone: '9000000009' }, 401);
+  for (const [role, phone] of Object.entries(phones)) {
+    await api(null, 'auth/otp/request', { phone });
+    accounts[role] = await api(null, 'auth/otp/verify', { phone, code: codes.get(phone) });
+  }
+  const options = await api('driver', 'listings/options');
+  assert.equal(options.vehicles.length, 1);
+  assert.equal(options.vehicles[0].type, 'CAR');
+  assert.equal(options.cities.length, 3);
+  const dto = {
+    category: 'CAR_POOL',
+    cityId: options.cities.find((c) => c.name === 'Delhi').id,
+    vehicleId: options.vehicles[0].id,
+    origin: { name: 'Delhi', lat: 28.61, lng: 77.2 },
+    dest: { name: 'Chandigarh', lat: 30.73, lng: 76.78 },
+    totalSeats: 2,
+    pricePerSeat: 20000,
+    departsAt: new Date(Date.now() + 600000).toISOString(),
+  };
+  await api('passenger', 'listings', dto, 403);
+  const { listingId } = await api('driver', 'listings', dto);
+  assert.deepEqual(await api('driver', 'search?fromLat=28.61&fromLng=77.2&toLat=30.73&toLng=76.78&seats=2'), []);
+  const [match] = await api('passenger', 'search?fromLat=28.61&fromLng=77.2&toLat=30.73&toLng=76.78&seats=2');
+  assert.equal(match.listingId, listingId);
+  const { bookingId } = await api('passenger', 'checkout/bookings', {
+    listingId,
+    seats: 2,
+    idempotencyKey: randomUUID(),
+  });
+  assert.equal((await api('driver', 'tracking/mine'))[0].passengers.length, 1);
+  assert.equal((await api('passenger', 'my/bookings/' + bookingId)).listingId, listingId);
+  assert.equal((await api('passenger', 'payments/' + bookingId + '/status', {})).enabled, false);
+  await api('passenger', 'admin/settings/cities', null, 404);
+  const pin = await api('passenger', 'trips/' + bookingId + '/otp');
+  assert.equal((await api('driver', 'trips/' + bookingId + '/verify-otp', { code: pin.otp })).verified, true);
+  await api('driver', 'bookings/' + bookingId + '/complete', {});
+  await api('passenger', 'payments/' + bookingId + '/upi', {}, 409);
+  assert.equal((await api('driver', 'payments/' + bookingId + '/cash', { amount: 40000 })).due, 2000);
+});

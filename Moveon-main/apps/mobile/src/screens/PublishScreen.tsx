@@ -20,7 +20,7 @@ export function PublishScreen() {
 
   type Options = {
     cities: { id: string; name: string; state: string; category: string }[];
-    vehicles: { id: string; label: string; commercial: boolean }[];
+    vehicles: { id: string; label: string; type: string; commercial: boolean }[];
   };
   const [options, setOptions] = useState<Options>();
   const [cityId, city] = useState('');
@@ -34,7 +34,7 @@ export function PublishScreen() {
   React.useEffect(() => { if (API_CONFIGURED) void load(); }, []);
 
   const cities = options?.cities.filter(c => c.category === cat) ?? [];
-  const vehicles = options?.vehicles.filter(v => v.commercial === (cat === 'TAXI')) ?? [];
+  const vehicles = options?.vehicles.filter(v => v.commercial === (cat === 'TAXI') && (v.type === 'BIKE') === (cat === 'BIKE_POOL')) ?? [];
   async function publish() {
     const source = cities.find(c => c.id === cityId);
     const date = new Date(departure.trim().replace(' ', 'T'));

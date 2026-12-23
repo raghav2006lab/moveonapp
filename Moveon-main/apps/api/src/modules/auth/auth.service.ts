@@ -46,8 +46,11 @@ export class AuthService {
   constructor(@Inject(PG_POOL) private pool: Pool, @Inject(SMS_PROVIDER) private sms: SmsProvider) {}
 
   private checkPreview(phone:string) {
-    if (process.env.MOVEON_HEALTH_ONLY === 'true' &&
-        (phone !== normalizePhone(process.env.MOVEON_OTP_TEST_PHONE) || !otpConfigured()))
+    if (process.env.MOVEON_HEALTH_ONLY !== 'true') return;
+    const passenger = normalizePhone(process.env.MOVEON_OTP_TEST_PHONE);
+    const driver = process.env.MOVEON_SEARCH_PREVIEW === 'true'
+      ? normalizePhone(process.env.MOVEON_UAT_DRIVER_PHONE) : null;
+    if (!otpConfigured() || (phone !== passenger && phone !== driver))
       throw new UnauthorizedException('This number is not enabled for testing');
   }
 

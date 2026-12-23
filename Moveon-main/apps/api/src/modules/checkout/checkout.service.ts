@@ -50,14 +50,14 @@ export class CheckoutService {
       if (dup.rows[0]) return { id: dup.rows[0].id as string, payable: Number(dup.rows[0].payable), replay: true };
 
       const lq = await c.query(
-        `SELECT l.*, v.vehicle_type FROM listings l LEFT JOIN vehicles v ON v.id=l.vehicle_id WHERE l.id=$1 FOR UPDATE OF l`,
+        `SELECT l.*, bo.owner_user_id AS operator_owner, v.vehicle_type FROM listings l LEFT JOIN bus_operators bo ON bo.id=l.operator_id LEFT JOIN vehicles v ON v.id=l.vehicle_id WHERE l.id=$1 FOR UPDATE OF l`,
         [dto.listingId],
       );
       const l = lq.rows[0];
       if (!l) throw new NotFoundException('Listing not found');
       if (l.trip_status !== 'SCHEDULED' || new Date(l.departs_at) <= new Date())
         throw new ConflictException('This journey is no longer bookable');
-      if (l.publisher_id === passengerId) throw new ForbiddenException('You cannot book your own listing');
+      if (l.publisher_id === passengerId || l.operator_owner === passengerId) throw new ForbiddenException('You cannot book your own listing');
 
       if (l.city_id) {
         const cc = await c.query(`SELECT enabled FROM city_categories WHERE city_id=$1 AND category=$2`, [

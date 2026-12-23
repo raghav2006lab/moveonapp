@@ -1,3 +1,5 @@
+import { configureRidePreview, seedRidePreview } from './ride-preview';
+import { PG_POOL } from './db/db.module';
 import { otpConfigured } from './modules/auth/twofactor';
 import 'reflect-metadata';
 import { Logger, Module } from '@nestjs/common';
@@ -29,20 +31,24 @@ async function bootstrap() {
   const restricted = process.env.MOVEON_HEALTH_ONLY === 'true';
   const preview = restricted && !!process.env.MOVEON_OTP_TEST_PHONE && otpConfigured();
   const search = preview && process.env.MOVEON_SEARCH_PREVIEW === 'true';
-  if (search) {
+  const testers = process.env.MOVEON_UAT_DRIVER_PHONE?.trim() ? configureRidePreview(process.env) : undefined;
+  if (testers) {
+    Logger.warn('Isolated ride preview. Two test phones only. No real payments.');
+  } else if (search) {
     Logger.warn('Restricted search preview. Test phone login and ride search only.');
   } else if (preview) {
     Logger.warn('Restricted OTP preview. Only health checks and test phone login are enabled.');
   } else if (restricted) {
     Logger.warn('Health checks only. Business endpoints and background workers are disabled.');
   }
-  HealthController.mode = search ? 'search-preview' : preview ? 'otp-preview' : restricted ? 'health-only' : 'full';
-  const root = search ? SearchPreviewModule : preview ? OtpPreviewModule : restricted ? HealthOnlyModule : (await import('./app.module')).AppModule;
+  HealthController.mode = testers ? 'ride-preview' : search ? 'search-preview' : preview ? 'otp-preview' : restricted ? 'health-only' : 'full';
+  const root = testers ? (await import('./ride-preview.module')).RidePreviewModule : search ? SearchPreviewModule : preview ? OtpPreviewModule : restricted ? HealthOnlyModule : (await import('./app.module')).AppModule;
   const app = await NestFactory.create(root, { rawBody: true });
+  if (testers) await seedRidePreview(app.get(PG_POOL), testers);
   app.useGlobalFilters(new AppExceptionFilter());
   app.enableCors({ origin: process.env.ADMIN_ORIGIN || process.env.NODE_ENV !== 'production' });
   await app.listen(Number(process.env.PORT ?? 3000), '0.0.0.0');
-  if (restricted && process.env.MOVEON_CHECK_PROVIDERS === "true") {
+  if (!testers && restricted && process.env.MOVEON_CHECK_PROVIDERS === "true") {
     void import("./provider-check").then(m => m.checkProviders()).then(result => Logger.log(result))
       .catch(() => Logger.warn("MoveOn checks unavailable"));
   }

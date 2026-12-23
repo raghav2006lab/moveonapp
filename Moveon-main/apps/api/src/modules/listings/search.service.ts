@@ -38,9 +38,13 @@ export class SearchService {
     // Recheck the current allowlist even for tokens issued before preview mode.
     if (process.env.MOVEON_HEALTH_ONLY === 'true') {
       const phone = normalizePhone(process.env.MOVEON_OTP_TEST_PHONE);
-      if (!phone || process.env.MOVEON_SEARCH_PREVIEW !== 'true' ||
-          !(await this.pool.query('SELECT 1 FROM users WHERE id=$1 AND phone=$2', [userId, phone])).rowCount)
+      const driver = normalizePhone(process.env.MOVEON_UAT_DRIVER_PHONE);
+      if (!phone || process.env.MOVEON_SEARCH_PREVIEW !== 'true')
         throw new UnauthorizedException('Search preview restricted');
+      const allowed = driver
+        ? await this.pool.query('SELECT 1 FROM users WHERE id=$1 AND phone IN ($2,$3)', [userId, phone, driver])
+        : await this.pool.query('SELECT 1 FROM users WHERE id=$1 AND phone=$2', [userId, phone]);
+      if (!allowed.rowCount) throw new UnauthorizedException('Search preview restricted');
     }
     for (const k of ['fromLat', 'fromLng', 'toLat', 'toLng'] as const)
       if (!Number.isFinite(p[k])) throw new BadRequestException(`${k} is required`);
