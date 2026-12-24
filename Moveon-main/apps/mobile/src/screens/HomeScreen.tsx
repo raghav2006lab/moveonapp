@@ -25,13 +25,13 @@ export function HomeScreen() {
       </View>
 
       <Pressable accessibilityRole="button" onPress={() => nav.navigate('Assistant')}
-        style={{padding:18,backgroundColor:'#4338CA',borderRadius:20,flexDirection:'row',alignItems:'center',gap:12}}>
-        <Text style={{fontSize:28,color:'#A6F4D5'}}>✦</Text>
+        style={{padding:18,backgroundColor:'#CFEAFF',borderRadius:20,flexDirection:'row',alignItems:'center',gap:12}}>
+        <Text style={{fontSize:28,color:'#1260A5'}}>✦</Text>
         <View style={{flex:1,gap:4}}>
-          <Text style={{color:'#fff',fontSize:18,fontWeight:'800'}}>Ask MoveOn AI</Text>
-          <Text style={{color:'#EEEDFF',fontSize:14}}>Speak or type. I’ll help you find a ride.</Text>
+          <Text style={{color:'#103B65',fontSize:18,fontWeight:'800'}}>Ask MoveOn AI</Text>
+          <Text style={{color:'#29577E',fontSize:14}}>Speak or type. I’ll help you find a ride.</Text>
         </View>
-        <Text style={{color:'#fff',fontSize:24}}>→</Text>
+        <Text style={{color:'#103B65',fontSize:24}}>→</Text>
       </Pressable>
 
       <SearchCard onSearch={({ from, to, passengers }) => nav.navigate('Results', { from, to, passengers, category })} />

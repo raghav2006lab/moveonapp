@@ -1,8 +1,11 @@
+import { useNavigation } from '@react-navigation/native';
+import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
+import type { RootStackParamList } from '../navigation/types';
 import React, { createContext, useContext, useEffect, useState } from 'react';
 import { AppState, Pressable, Text, View } from 'react-native';
 import { api } from '../api/client';
 import { useTheme } from '../theme';
-import { TripTools } from './TripTools';
+
 
 type Thread = { id:string; bookingId:string; kind:string; otherName:string; lastMessage:string|null; unread:number };
 export const RideInbox = createContext<Thread[]>([]);
@@ -34,20 +37,19 @@ export function InboxProvider({children}:React.PropsWithChildren) {
 
 export function RideMessages(){
   const threads=useContext(RideInbox);
-  const [selected,select]=useState('');
+  const nav=useNavigation<NativeStackNavigationProp<RootStackParamList>>();
   const t=useTheme();
-  if(!threads.length) return null;
+  if(!threads.length) return <Text style={{color:t.sub}}>No messages yet. Open a confirmed booking to start a chat.</Text>;
   return <View style={{gap:8}}>
     <Text style={{fontSize:18,fontWeight:'700',color:t.text}}>Ride messages</Text>
     {threads.map(c=><View key={c.id}>
-      <Pressable accessibilityRole="button" accessibilityState={{expanded:selected===c.id}}
-        onPress={()=>select(selected===c.id?'':c.id)}
+      <Pressable accessibilityRole="button"
+        onPress={()=>nav.navigate('Chat',{bookingId:c.bookingId})}
         style={{backgroundColor:t.surface,padding:14,borderRadius:12,gap:5}}>
         <Text style={{color:t.text,fontWeight:'700'}}>{c.otherName} · {c.bookingId.slice(-6)}</Text>
         <Text numberOfLines={1} style={{color:t.sub}}>{c.lastMessage}</Text>
-        <Text style={{color:t.primary,fontWeight:'700'}}>{selected===c.id?'Close chat':(c.unread?c.unread+' unread · ':'')+'Open chat'}</Text>
+        <Text style={{color:t.primary,fontWeight:'700'}}>{(c.unread?c.unread+' unread · ':'')+'Open chat'}</Text>
       </Pressable>
-      {selected===c.id && <TripTools id={c.bookingId} boarded={false} conversation={c.id}/>}
     </View>)}
   </View>;
 }

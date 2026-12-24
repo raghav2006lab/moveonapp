@@ -1,8 +1,8 @@
 import React, { createContext, useContext } from 'react';
 
 export const palette = {
-  midnightNavy: '#10172B', deepIndigo: '#5146E5', electricViolet: '#796BFF', motionTeal: '#13C9B7',
-  freshMint: '#A6F4D5', cloudWhite: '#F7F9FC', pureWhite: '#FFFFFF', slateText: '#667085',
+  midnightNavy: '#102943', deepIndigo: '#1764AE', electricViolet: '#85CAFF', motionTeal: '#13C9B7',
+  freshMint: '#A6F4D5', cloudWhite: '#F0F8FF', pureWhite: '#FFFFFF', slateText: '#4D667F',
   successGreen: '#16A875', warningAmber: '#F5A623', errorCoral: '#EF5B64', emerald: '#10B981',
 };
 
@@ -15,8 +15,8 @@ export const categoryMeta = {
 } as const;
 export type CategoryKey = keyof typeof categoryMeta;
 
-const light = { bg: palette.cloudWhite, surface: palette.pureWhite, text: palette.midnightNavy, sub: palette.slateText, primary: palette.deepIndigo, border: '#E4E7EC' };
-const dark = { bg: palette.midnightNavy, surface: '#1A2240', text: '#F7F9FC', sub: '#A3ADC2', primary: palette.electricViolet, border: '#2A3358' };
+const light = { bg: palette.cloudWhite, surface: palette.pureWhite, text: palette.midnightNavy, sub: palette.slateText, primary: palette.deepIndigo, border: '#CDE3F6' };
+const dark = { bg: palette.midnightNavy, surface: '#183753', text: '#F0F8FF', sub: '#A3ADC2', primary: palette.electricViolet, border: '#345775' };
 export type Theme = typeof light;
 
 const Ctx = createContext<Theme>(light);

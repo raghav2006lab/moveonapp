@@ -1,3 +1,6 @@
+import { useNavigation } from '@react-navigation/native';
+import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
+import type { RootStackParamList } from '../navigation/types';
 import { TripPayment } from './TripPayment';
 import React, { useCallback, useRef, useState } from 'react';
 import { Alert, AppState, Button, Text, TextInput, View } from 'react-native';
@@ -17,6 +20,7 @@ function Rider({ person, reload }: { person: Passenger; reload: () => void }) {
   const t = useTheme();
   const [code, setCode] = useState('');
   const [busy, setBusy] = useState(false);
+  const nav=useNavigation<NativeStackNavigationProp<RootStackParamList>>();
   const [tools, show] = useState(false);
   async function submit() {
     setBusy(true);
@@ -56,7 +60,8 @@ function Rider({ person, reload }: { person: Passenger; reload: () => void }) {
           <Button title="Verify PIN and start ride" disabled={busy || !/^\d{4}$/.test(code)} onPress={submit} />
         </>
       )}
-      <Button title={tools ? 'Hide chat and SOS' : 'Chat and SOS'} onPress={() => show(!tools)} />
+      <Button title="Message passenger" onPress={()=>nav.navigate('Chat',{bookingId:person.id})}/>
+      <Button title={tools ? 'Hide trip tools' : 'Trip tools'} onPress={() => show(!tools)} />
       {tools && <TripTools driver id={person.id} boarded={person.boarded} />}
     </View>
   );
@@ -92,10 +97,12 @@ export function DriverPanel() {
   useFocusEffect(
     useCallback(() => {
       void refresh();
+      const timer = setInterval(()=>{if(AppState.currentState==='active') void refresh();},15000);
       const listener = AppState.addEventListener('change', (s) => {
         if (s === 'background') stop();
       });
       return () => {
+        clearInterval(timer);
         listener.remove();
         stop();
       };

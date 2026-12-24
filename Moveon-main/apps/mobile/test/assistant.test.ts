@@ -173,3 +173,19 @@ describe('MoveOn model · independent phrasing', () => {
     expect(interpret(q, 'remove budget', now).q.budgetPaise).toBeUndefined();
   });
 });
+
+import {mergeMessages} from '../src/chat';
+it('merges chat replies, repeated sends and older pages without duplicates',()=>{
+  const msg=(id:number)=>({id,createdAt:'2026-12-24T12:00:00Z',mine:false,body:String(id)});
+  const first=mergeMessages([msg(2)],[msg(2),msg(3)]);
+  expect(mergeMessages(first,[msg(1),msg(2)]).map(m=>m.id)).toEqual([3,2,1]);
+});
+
+import {matchesBooking} from '../src/bookingFilter';
+it('separates active, completed and cancelled reservations',()=>{
+  expect(matchesBooking('COMPLETED','Completed')).toBe(true);
+  expect(matchesBooking('CONFIRMED','Completed')).toBe(false);
+  expect(matchesBooking('CANCELLED','Active')).toBe(false);
+  expect(matchesBooking('REQUESTED','Active')).toBe(true);
+  expect(matchesBooking('CANCELLED','Cancelled')).toBe(true);
+});

@@ -1,3 +1,6 @@
+import { DeparturePicker } from '../components/DeparturePicker';
+import { formatDeparture } from '../format';
+const nextHour = () => new Date(Math.ceil((Date.now()+3600000)/60000)*60000);
 import React, { useMemo, useState } from 'react';
 import { api, ApiError } from '../api/client';
 import { API_CONFIGURED } from '../config';
@@ -26,7 +29,7 @@ export function PublishScreen() {
   const [cityId, city] = useState('');
   const [vehicleId, vehicle] = useState('');
   const [destination, dest] = useState('');
-  const [departure, depart] = useState('');
+  const [departure, depart] = useState(nextHour);
   const [busy, setBusy] = useState(false);
   const [published, setPublished] = useState(false);
   const load = () => api<Options>('/listings/options').then(setOptions)
@@ -37,10 +40,10 @@ export function PublishScreen() {
   const vehicles = options?.vehicles.filter(v => v.commercial === (cat === 'TAXI') && (v.type === 'BIKE') === (cat === 'BIKE_POOL')) ?? [];
   async function publish() {
     const source = cities.find(c => c.id === cityId);
-    const date = new Date(departure.trim().replace(' ', 'T'));
+    const date = departure;
     if (!source || !vehicles.some(v => v.id === vehicleId)) return Alert.alert('Select a city and verified vehicle');
-    if (!/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/.test(departure.trim()) || !(date.getTime() > Date.now()))
-      return Alert.alert('Enter a future local departure as YYYY-MM-DD HH:mm');
+    if (date.getTime() <= Date.now() || date.getTime() > Date.now()+90*86400000)
+      return Alert.alert('Choose a future departure within 90 days.');
     if (!/^\d+(\.\d{1,2})?$/.test(amount) || Number(amount) <= 0) return Alert.alert('Enter a valid price per seat');
     setBusy(true);
     try {
@@ -90,8 +93,8 @@ export function PublishScreen() {
         {options && !vehicles.length && <Text style={{ color: t.sub }}>No eligible verified vehicle.</Text>}
         {vehicles.map(v => <Button key={v.id} title={(vehicleId === v.id ? '✓ ' : '') + v.label} onPress={() => vehicle(v.id)} />)}
         <TextInput value={destination} onChangeText={dest} placeholder="Destination city" placeholderTextColor={t.sub} style={{ color: t.text, padding: 14, backgroundColor: t.surface }} />
-        <TextInput value={departure} onChangeText={depart} placeholder="Local departure YYYY-MM-DD HH:mm" placeholderTextColor={t.sub} style={{ color: t.text, padding: 14, backgroundColor: t.surface }} />
       </>}
+      <DeparturePicker value={departure} onChange={depart}/>
       <Text style={{ color: t.text }}>Price per seat (₹)</Text>
       <TextInput value={amount} onChangeText={setAmount} keyboardType="numeric" placeholder="Amount (₹)" placeholderTextColor={t.sub}
         accessibilityLabel="Contribution amount in rupees" style={{ borderWidth: 1, borderColor: t.border, color: t.text, borderRadius: 14, height: 52, paddingHorizontal: 14, fontSize: 18 }} />
@@ -122,8 +125,11 @@ export function PublishScreen() {
       <Text style={{ color: t.sub, fontSize: 12 }}>Fees apply only to successfully completed bookings. Before any separately applicable adjustments.</Text>
 
       <Pressable disabled={!API_CONFIGURED || busy} onPress={() => {
-        if (published) { depart(''); setPublished(false); return; }
-        Alert.alert('Publish journey?', 'Confirm the route, departure and price per seat.', [{ text: 'Cancel' }, { text: 'Publish', onPress: publish }]);
+        if (published) { depart(nextHour()); setPublished(false); return; }
+        if (!cityId || !vehicleId || !destination.trim()) return Alert.alert('Choose a departure city, vehicle and destination.');
+        if (departure.getTime() <= Date.now() || departure.getTime()>Date.now()+90*86400000) return Alert.alert('Choose a future departure within 90 days.');
+        if (!Number.isFinite(Number(amount)) || Number(amount)<=0) return Alert.alert('Check your fare.');
+        Alert.alert('Publish journey?', cities.find(c=>c.id===cityId)?.name + ' → ' + destination.trim() + '\n' + formatDeparture(departure.toISOString()) + ' IST\n' + seats + ' seat(s) · ₹' + amount + ' each', [{ text: 'Cancel' }, { text: 'Publish', onPress: publish }]);
       }} accessibilityRole="button" style={{ backgroundColor: palette.deepIndigo, height: 52, borderRadius: 16, alignItems: 'center', justifyContent: 'center' }}>
         <Text style={{ color: '#fff', fontWeight: '700', fontSize: 16 }}>{!API_CONFIGURED ? 'Demo · preview only' : busy ? 'Publishing…' : published ? 'Published · start another ride' : 'Review and publish'}</Text>
       </Pressable>
