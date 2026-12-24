@@ -73,8 +73,8 @@ export function BookingDetailScreen({ route }: NativeStackScreenProps<RootStackP
         <Row label="Journey" value={tripLabel(b.tripStatus)} />
       </View>
 
-      {["CONFIRMED","CANCELLED"].includes(b.bookingStatus) && <TripPayment key={bookingId} id={bookingId} boarded={b.boarded} reload={load} />}
-      {b.bookingStatus === "CONFIRMED" && b.tripStatus!=="COMPLETED" && <TripTools key={bookingId} id={bookingId} boarded={b.boarded} />}
+      {["CONFIRMED","CANCELLED"].includes(b.bookingStatus) && <TripPayment key={`payment-${bookingId}`} id={bookingId} boarded={b.boarded} reload={load} />}
+      {b.bookingStatus === "CONFIRMED" && b.tripStatus!=="COMPLETED" && <TripTools key={`tools-${bookingId}`} id={bookingId} boarded={b.boarded} />}
       <FeeBreakdown title="Amount" rows={[
         { label: 'Ticket', amountPaise: b.basePaise },
         ...(b.cashbackPaise > 0 ? [{ label: 'Cashback used', amountPaise: b.cashbackPaise, negative: true }] : []),
