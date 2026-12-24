@@ -70,7 +70,7 @@ export function ResultsScreen({ navigation, route }: NativeStackScreenProps<Root
   const header = (
     <View style={{ gap: 10, paddingBottom: 8 }}>
       <Text style={{ color: t.sub }}>
-        {passengers} seat{passengers > 1 ? 's' : ''}{category ? ` \u00b7 ${categoryMeta[category].label}` : ' \u00b7 All types'} \u00b7 within {CITY_RADIUS_KM} km of each selected stop
+        {passengers} seat{passengers > 1 ? 's' : ''}{category ? ` · ${categoryMeta[category].label}` : ' · All types'} · within {CITY_RADIUS_KM} km of each selected stop
       </Text>
       <ScrollView horizontal showsHorizontalScrollIndicator={false}>
         {DAYS.map((d) => <Chip key={d.key} label={d.label} on={day === d.key} onPress={() => setDay(d.key)} />)}
@@ -96,7 +96,7 @@ export function ResultsScreen({ navigation, route }: NativeStackScreenProps<Root
         loading ? <ActivityIndicator style={{ marginTop: 32 }} color={palette.deepIndigo} />
         : error ? (
           <View style={{ gap: 12, alignItems: 'flex-start', marginTop: 16 }}>
-            <Text accessibilityLiveRegion="polite" style={{ color: palette.errorCoral }}>{error}</Text>
+            <Text accessibilityLiveRegion="polite" style={{ color: t.danger }}>{error}</Text>
             <Pressable onPress={() => { void load(); }} accessibilityRole="button" style={{ minHeight: 44, justifyContent: 'center', paddingHorizontal: 16, borderRadius: 12, borderWidth: 1, borderColor: t.border }}>
               <Text style={{ color: t.text, fontWeight: '700' }}>Try again</Text>
             </Pressable>

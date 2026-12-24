@@ -1,5 +1,6 @@
+import {Button} from '../components/Controls';
 import React, { useState } from 'react';
-import { Button, Text, TextInput, View, Image, Alert } from 'react-native';
+import {  Text, TextInput, View, Image, Alert } from 'react-native';
 import { useFocusEffect } from '@react-navigation/native';
 import * as Picker from 'expo-image-picker';
 import { manipulateAsync, SaveFormat } from 'expo-image-manipulator';

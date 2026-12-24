@@ -220,7 +220,7 @@ export function BookingsScreen() {
               <ActivityIndicator style={{ marginTop: 32 }} color={palette.deepIndigo} />
             ) : error ? (
               <View style={{ gap: 12, alignItems: 'flex-start' }}>
-                <Text accessibilityLiveRegion="polite" style={{ color: palette.errorCoral }}>
+                <Text accessibilityLiveRegion="polite" style={{ color: t.danger }}>
                   {error}
                 </Text>
                 <Pressable

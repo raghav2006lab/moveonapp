@@ -19,16 +19,16 @@ export function RideCard({ ride, onPress }: { ride: Ride; onPress?: () => void }
     >
       <View style={s.top}>
         <Text style={{ color: t.text, fontSize: 16, fontWeight: '700', flex: 1 }}>{ride.origin} {'\u2192'} {ride.destination}</Text>
-        <Text style={{ color: m.color, fontWeight: '700' }}>{m.label}</Text>
+        <Text style={{ color: t.dark?t.primary:m.color, fontWeight: '700' }}>{m.label}</Text>
       </View>
       <Text style={{ color: t.text }}>{formatDeparture(ride.departsAt)}</Text>
-      <Text style={{ color: t.sub }}>{seats}{ride.allowsFullVehicle ? ' \u00b7 Full vehicle available' : ''}</Text>
-      {ride.pickupDistanceKm!=null && ride.dropDistanceKm!=null && <Text style={{ color: t.sub }}>Starts {ride.pickupDistanceKm} km from your pickup \u00b7 ends {ride.dropDistanceKm} km from your drop</Text>}
+      <Text style={{ color: t.sub }}>{seats}{ride.allowsFullVehicle ? ' · Full vehicle available' : ''}</Text>
+      {ride.pickupDistanceKm!=null && ride.dropDistanceKm!=null && <Text style={{ color: t.sub }}>Starts {ride.pickupDistanceKm} km from your pickup · ends {ride.dropDistanceKm} km from your drop</Text>}
       <View style={s.bottom}>
-        <Text style={{ color: ride.verified ? palette.successGreen : t.sub }}>{who} \u00b7 {rating}</Text>
+        <Text style={{ color: ride.verified ? t.success : t.sub }}>{who} · {rating}</Text>
         <Text style={{ color: t.text, fontSize: 18, fontWeight: '800' }}>{rupees(ride.pricePerSeat)}<Text style={{ fontSize: 12, fontWeight: '400', color: t.sub }}> / seat</Text></Text>
       </View>
-      {ride.isDemo ? <Text style={{ color: palette.warningAmber, fontSize: 12 }}>Demo data, not a real ride</Text> : null}
+      {ride.isDemo ? <Text style={{ color: t.sub, fontSize: 12 }}>Demo data, not a real ride</Text> : null}
     </Pressable>
   );
 }
@@ -36,5 +36,5 @@ export function RideCard({ ride, onPress }: { ride: Ride; onPress?: () => void }
 const s = StyleSheet.create({
   card: { borderWidth: 1.5, borderRadius: 18, padding: 14, gap: 4 },
   top: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  bottom: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginTop: 6 },
+  bottom: { flexDirection: 'row', flexWrap:'wrap', gap:6, justifyContent: 'space-between', alignItems: 'center', marginTop: 6 },
 });

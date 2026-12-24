@@ -3,7 +3,7 @@ import { View, Text, TextInput, Share, Pressable } from 'react-native';
 import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { RootStackParamList } from '../navigation/types';
-import { CategoryKey, categoryMeta, useTheme } from '../theme';
+import { Preview, CategoryKey, categoryMeta, useTheme } from '../theme';
 import { Place } from '../places';
 import { alertsOn, enableAlerts, disableAlerts } from '../alerts';
 import { api } from '../api/client';
@@ -100,6 +100,7 @@ export function Community() {
       };
     }, [version]),
   );
+  const preview=React.useContext(Preview);
   const title = { color: t.text, fontWeight: '700' as const, fontSize: 18 };
   const note = { color: t.sub, lineHeight: 20 };
   const card = {
@@ -114,6 +115,7 @@ export function Community() {
     <>
       <View style={card}>
         <Text style={title}>Ride alerts</Text>
+        {preview?<Text style={note}>Check Bookings for updates. Push alerts are off in this preview.</Text>:<>
         <Text style={note}>Booking updates and a reminder 30 minutes before departure.</Text>
         <Action
           label={on ? 'Turn off notifications' : 'Enable notifications'}
@@ -122,6 +124,7 @@ export function Community() {
             toggle(!on);
           }}
         />
+        </>}
       </View>
       {error && <Action label="Couldn’t load your trips · Retry" run={refresh} />}
       {info && (

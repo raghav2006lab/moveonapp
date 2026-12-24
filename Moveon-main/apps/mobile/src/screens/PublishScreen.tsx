@@ -1,3 +1,4 @@
+import {Button} from '../components/Controls';
 import { useTripsTab } from '../components/TripOverview';
 import { useFocusEffect } from '@react-navigation/native';
 import { DeparturePicker } from '../components/DeparturePicker';
@@ -10,7 +11,7 @@ import { PersonalInfo, Vehicles } from '../components/RideSetup';
 import { PlaceField } from '../components/SearchCard';
 import { allowLocation } from '../components/MapPin';
 import { Place, CITIES } from '../places';
-import { Alert, Button, ScrollView, View, Text, TextInput, Pressable } from 'react-native';
+import { Alert,  ScrollView, View, Text, TextInput, Pressable } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTheme, palette, categoryMeta, CategoryKey } from '../theme';
 import { FeeBreakdown } from '../components/FeeBreakdown';
@@ -118,7 +119,7 @@ export function PublishScreen() {
       style={{ backgroundColor: t.bg }}
       contentContainerStyle={{ paddingTop: insets.top + 12, paddingHorizontal: 16, paddingBottom: 40, gap: 16 }}
     >
-      <Text style={{ color: t.text, fontSize: 24, fontWeight: '800' }}>Publish a journey</Text>
+      <Text style={{ color: t.text, fontSize: 24, fontWeight: '800' }}>Publish a ride</Text>
 
       {API_CONFIGURED && (
         <Pressable
@@ -134,6 +135,7 @@ export function PublishScreen() {
           <Pressable
             key={c}
             onPress={() => {
+              if(cat===c)return;
               setCat(c);
               setExclusive(false);
               city('');
@@ -149,9 +151,9 @@ export function PublishScreen() {
               height: 44,
               justifyContent: 'center',
               borderRadius: 999,
-              backgroundColor: cat === c ? categoryMeta[c].color : t.surface,
+              backgroundColor: cat === c ? palette.deepIndigo : t.surface,
               borderWidth: 1,
-              borderColor: categoryMeta[c].color,
+              borderColor: cat===c?t.primary:t.border,
             }}
           >
             <Text style={{ color: cat === c ? '#fff' : t.text, fontWeight: '600' }}>

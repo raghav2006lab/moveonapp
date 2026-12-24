@@ -205,3 +205,35 @@ it('shows upcoming bookings first, then newest history without mutating the sour
  expect(orderTrips(rows)).toEqual([rows[3],rows[1],rows[2],rows[0]]);
  expect(rows[0].bookingStatus).toBe('CANCELLED');
 });
+
+describe('map pickup and destination pins',()=>{
+  it('wraps longitude at the date line and stays within map latitude limits',()=>{
+    expect(offsetPin(0,179,3,0.5,0).lng).toBeCloseTo(-158.5);
+    expect(offsetPin(85,79,3,0,-0.5).lat).toBe(85);
+    expect(offsetPin(-85,79,3,0,0.5).lat).toBe(-85);
+  });
+  it('moves half as far east for every additional zoom level',()=>{
+    const move=(zoom:number)=>offsetPin(28.61,77.21,zoom,.25,0).lng-77.21;
+    expect(move(15)).toBeCloseTo(2*move(16),8);
+  });
+  it('can reverse a tap without drifting',()=>{
+    const p=offsetPin(29.5349,75.0288,12,-.3,.4);
+    const back=offsetPin(p.lat,p.lng,12,.3,-.4);
+    expect(back.lat).toBeCloseTo(29.5349,8);
+    expect(back.lng).toBeCloseTo(75.0288,8);
+  });
+});
+
+import {pinForTap} from '../src/mapPoint';
+it('accepts equivalent native and pointer taps, including zero offsets',()=>{
+ const centre={lat:22.5,lng:79};
+ const tap=pinForTap(centre,4,335,{locationX:120,locationY:200});
+ expect(tap).toEqual(pinForTap(centre,4,335,{offsetX:120,offsetY:200}));
+ expect(tap!.lng).toBeLessThan(79);
+ expect(tap!.lat).toBeLessThan(22.5);
+ expect(pinForTap(centre,4,335,{locationX:0,locationY:0})).toBeTruthy();
+});
+it('rejects missing, nonfinite and out-of-bounds map taps',()=>{
+ for(const e of [{},{locationX:NaN,locationY:12},{offsetX:21,offsetY:450},{offsetX:5,offsetY:-1}])
+   expect(pinForTap({lat:22,lng:79},5,320,e)).toBeNull();
+});

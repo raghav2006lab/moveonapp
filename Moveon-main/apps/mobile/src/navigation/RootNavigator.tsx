@@ -4,7 +4,8 @@ import { AssistantScreen } from '../screens/AssistantScreen';
 import React from 'react';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
-import { Text } from 'react-native';
+import {View} from 'react-native';
+import Feather from '@expo/vector-icons/Feather';
 import { HomeScreen } from '../screens/HomeScreen';
 import { ExploreScreen } from '../screens/ExploreScreen';
 import { PublishScreen } from '../screens/PublishScreen';
@@ -18,8 +19,7 @@ import type { RootStackParamList } from './types';
 
 const Tab = createBottomTabNavigator();
 const Stack = createNativeStackNavigator<RootStackParamList>();
-const icons: Record<string, string> = { Home: '\u{1F3E0}', Explore: '\u{1F9ED}', Publish: '\u2795', Bookings: '\u{1F3AB}', Profile: '\u{1F464}' };
-
+const icons:Record<string,React.ComponentProps<typeof Feather>['name']>={Home:'home',Explore:'compass',Publish:'plus',Bookings:'calendar',Profile:'user'};
 function Tabs() {
   const unread = React.useContext(RideInbox).reduce((total,c)=>total+c.unread,0);
   const t = useTheme();
@@ -27,17 +27,18 @@ function Tabs() {
     <Tab.Navigator
       screenOptions={({ route }) => ({
         headerShown: false,
-        tabBarStyle: { backgroundColor: t.surface, borderTopColor: t.border, height: 64 },
+        tabBarStyle: { backgroundColor: t.surface, borderTopColor: t.border, paddingTop: 3 },
         tabBarActiveTintColor: t.primary,
         tabBarInactiveTintColor: t.sub,
-        tabBarIcon: () => <Text style={{ fontSize: route.name === 'Publish' ? 26 : 20 }}>{icons[route.name]}</Text>,
+        tabBarHideOnKeyboard:true,
+        tabBarIcon:({color,focused})=><View style={{paddingHorizontal:12,paddingVertical:3,borderRadius:14,backgroundColor:route.name==='Publish'?palette.deepIndigo:focused?t.soft:'transparent'}}><Feather name={icons[route.name]} color={route.name==='Publish'?'white':color} size={20}/></View>,
         tabBarLabelStyle: { fontSize: 12, fontWeight: '600' },
         tabBarAccessibilityLabel: route.name,
       })}
     >
       <Tab.Screen name="Home" component={HomeScreen} />
       <Tab.Screen name="Explore" component={ExploreScreen} />
-      <Tab.Screen name="Publish" component={PublishScreen} options={{ tabBarActiveTintColor: palette.deepIndigo }} />
+      <Tab.Screen name="Publish" component={PublishScreen} />
       <Tab.Screen name="Bookings" component={BookingsScreen} options={{tabBarBadge:unread||undefined}} />
       <Tab.Screen name="Profile" component={ProfileScreen} />
     </Tab.Navigator>

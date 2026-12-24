@@ -1,124 +1,135 @@
+import React, { useState, useContext } from 'react';
+import { Alert, Linking, ScrollView, View, Text, Pressable } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useAuth } from '../auth/AuthContext';
+import { useTheme, Preview, useAppearance, modes } from '../theme';
+import { Shortcut, Choice, Button } from '../components/Controls';
+import { PersonalInfo } from '../components/RideSetup';
 import { TripOverview } from '../components/TripOverview';
 import { Community } from '../components/Community';
-import { PersonalInfo } from '../components/RideSetup';
-import React from 'react';
-import { useFocusEffect } from '@react-navigation/native';
 import { api } from '../api/client';
 import { rupees } from '../format';
-import { ScrollView, View, Text, Pressable } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { useTheme } from '../theme';
-import { CashbackBanner } from '../components/CashbackBanner';
-import { useAuth } from '../auth/AuthContext';
+import { useFocusEffect } from '@react-navigation/native';
 
-const demo = [
-  { name: 'Identity', status: 'NOT_SUBMITTED' },
-  { name: 'Driving licence', status: 'NOT_SUBMITTED' },
-  { name: 'Vehicle registration', status: 'NOT_SUBMITTED' },
-  { name: 'Insurance', status: 'NOT_SUBMITTED' },
-];
-
-export function ProfileScreen() {
+function Account() {
   const t = useTheme();
-  const insets = useSafeAreaInsets();
-  const { configured, signOut } = useAuth();
-  const [balance, setBalance] = React.useState<number>();
-  const [docs, setDocs] = React.useState(configured ? ([] as typeof demo) : demo);
-  const [error, setError] = React.useState('');
+  const [wallet, balance] = useState('Loading…'),
+    [docs, status] = useState('Loading…');
   useFocusEffect(
     React.useCallback(() => {
-      if (!configured) return;
-      let active = true;
+      let live = true;
       api<{ available: number }>('/wallet')
-        .then((w) => {
-          if (active) {
-            setBalance(w.available);
-            setError('');
-          }
-        })
-        .catch((e) => {
-          if (active)
-            setError(e.status === 404 ? 'Wallet unavailable in this preview.' : 'Could not refresh balance.');
-        });
-      api<{ documents: { doc_type: string; status: string }[] }>('/verification/status')
-        .then((v) => {
-          if (active) setDocs(v.documents.map((d) => ({ name: d.doc_type, status: d.status })));
+        .then((r) => {
+          if (live) balance(rupees(r.available));
         })
         .catch(() => {
-          if (active) setDocs([]);
+          if (live) balance('Unavailable');
+        });
+      api<{ documents: { doc_type: string; status: string }[] }>('/verification/status')
+        .then((r) => {
+          if (live)
+            status(
+              r.documents
+                .map((d) => d.doc_type.replaceAll('_', ' ') + ' · ' + d.status.replaceAll('_', ' '))
+                .join('\n') || 'No documents submitted',
+            );
+        })
+        .catch(() => {
+          if (live) status('Unavailable');
         });
       return () => {
-        active = false;
+        live = false;
       };
-    }, [configured]),
+    }, []),
   );
   return (
+    <View style={{ backgroundColor: t.surface, borderRadius: 14, padding: 16, gap: 8 }}>
+      <Text style={{ color: t.text }}>Cashback balance · {wallet}</Text>
+      <Text style={{ color: t.sub, lineHeight: 22 }}>{docs}</Text>
+    </View>
+  );
+}
+export function ProfileScreen() {
+  const t = useTheme(),
+    insets = useSafeAreaInsets(),
+    preview = useContext(Preview);
+  const { configured, signOut } = useAuth();
+  const { mode, change } = useAppearance();
+  const [section, toggle] = useState('');
+  function group(title: string, icon: React.ComponentProps<typeof Shortcut>['icon'], content: React.ReactNode) {
+    const sectionId = icon;
+    const expanded = section === sectionId;
+    return (
+      <View style={{ gap: 8 }}>
+        <Shortcut
+          title={title}
+          icon={icon}
+          expanded={expanded}
+          press={() => toggle(expanded ? '' : sectionId)}
+        />
+        {expanded && content}
+      </View>
+    );
+  }
+  return (
     <ScrollView
+      keyboardShouldPersistTaps="handled"
       style={{ backgroundColor: t.bg }}
-      contentContainerStyle={{ paddingTop: insets.top + 12, paddingHorizontal: 16, gap: 14, paddingBottom: 40 }}
+      contentContainerStyle={{ paddingHorizontal: 16, paddingTop: insets.top + 14, paddingBottom: 40, gap: 12 }}
     >
-      <Text style={{ color: t.text, fontSize: 24, fontWeight: '800' }}>Profile</Text>
-      <Text style={{ color: t.sub, fontSize: 12 }}>
-        {configured
-          ? 'Connected to the MoveOn server'
-          : 'Demo mode: sample data only, not connected to a server'}
-      </Text>
-      {configured && <TripOverview />}
-      {configured && <PersonalInfo ready={() => {}} />}
-      {configured && <Community />}
-      <Text style={{ color: t.text, fontSize: 18, fontWeight: '700' }}>Cashback wallet</Text>
+      <Text style={{ fontSize: 27, fontWeight: '800', color: t.text }}>Profile</Text>
       {configured ? (
-        <Text style={{ color: t.text }}>
-          {error || (balance === undefined ? 'Loading…' : rupees(balance) + ' available')}
-        </Text>
-      ) : (
-        <CashbackBanner state="ELIGIBLE" />
-      )}
-      {docs.length > 0 && (
         <>
-          <Text style={{ color: t.text, fontSize: 18, fontWeight: '700' }}>Verification</Text>
-          <Text style={{ color: t.sub, fontSize: 12 }}>
-            A verified badge appears only after review is approved. Verification is not a substitute for legal
-            approval or permits.
-          </Text>
-          {docs.map((d, i) => (
-            <View
-              key={d.name + i}
-              style={{
-                backgroundColor: t.surface,
-                borderColor: t.border,
-                borderWidth: 1,
-                borderRadius: 14,
-                padding: 14,
-                flexDirection: 'row',
-                justifyContent: 'space-between',
-              }}
-            >
-              <Text style={{ color: t.text }}>{d.name}</Text>
-              <Text style={{ color: t.sub }}>{d.status.replace('_', ' ')}</Text>
-            </View>
-          ))}
+          <PersonalInfo ready={() => {}} />
+          <TripOverview />
         </>
+      ) : (
+        <Text style={{ color: t.sub }}>Offline demo</Text>
       )}
-      {configured ? (
+      <Text style={{ fontWeight: '800', color: t.text, fontSize: 20, marginTop: 10 }}>Settings</Text>
+      {group(
+        'Appearance · ' + mode,
+        'sun',
+        <View style={{ flexDirection: 'row', gap: 6, flexWrap: 'wrap' }}>
+          {modes.map((v) => (
+            <Choice key={v} text={v} on={mode === v} press={() => change(v)} />
+          ))}
+        </View>,
+      )}
+      {configured && group('Saved routes, reviews & alerts', 'heart', <Community />)}
+      {configured && !preview && group('Verification & cashback', 'shield', <Account />)}
+      {group(
+        'Location & permissions',
+        'map-pin',
+        <View style={{ padding: 14, gap: 10, backgroundColor: t.surface, borderRadius: 14 }}>
+          <Text style={{ color: t.sub, lineHeight: 21 }}>
+            Choose a pickup manually or use GPS. Drivers need location access while using MoveOn to publish.
+            Live sharing starts only when you turn it on in Published rides.
+          </Text>
+          <Button
+            title="Open phone settings"
+            onPress={() =>
+              Linking.openSettings().catch(() =>
+                Alert.alert('Open Settings on your phone to change app permissions.'),
+              )
+            }
+          />
+        </View>,
+      )}
+      {configured && (
         <Pressable
-          onPress={() => {
-            void signOut();
-          }}
           accessibilityRole="button"
-          style={{
-            minHeight: 48,
-            borderRadius: 14,
-            borderWidth: 1,
-            borderColor: t.border,
-            alignItems: 'center',
-            justifyContent: 'center',
-            marginTop: 8,
-          }}
+          style={{ minHeight: 48, justifyContent: 'center', alignItems: 'center' }}
+          onPress={() =>
+            Alert.alert('Sign out of MoveOn?', 'You’ll need a new code to sign in.', [
+              { text: 'Cancel', style: 'cancel' },
+              { text: 'Sign out', style: 'destructive', onPress: () => void signOut() },
+            ])
+          }
         >
-          <Text style={{ color: t.text, fontWeight: '700' }}>Sign out</Text>
+          <Text style={{ color: t.danger, fontWeight: '700' }}>Sign out</Text>
         </Pressable>
-      ) : null}
+      )}
     </ScrollView>
   );
 }

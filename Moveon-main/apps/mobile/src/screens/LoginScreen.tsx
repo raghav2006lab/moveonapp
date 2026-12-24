@@ -35,7 +35,7 @@ export function LoginScreen() {
     try { await signIn(phone, code); } catch (e) { fail(e); setBusy(false); }
   };
 
-  const phoneOk = phone.replace(/\D/g, '').length >= 10;
+  const phoneOk = /^(?:0|(?:\+|00)?91)?[6-9]\d{9}$/.test(phone.replace(/[\s().-]/g, ''));
   const codeOk = /^\d{6}$/.test(code);
 
   return (
@@ -43,13 +43,13 @@ export function LoginScreen() {
       <View style={{ flex: 1, paddingTop: insets.top + 48, paddingHorizontal: 24, gap: 16 }}>
         <Text style={{ color: t.text, fontSize: 32, fontWeight: '800' }}>MoveOn</Text>
         <Text style={{ color: t.sub, fontSize: 16 }}>
-          {step === 'phone' ? 'Your journey, your way. Enter your mobile number to continue.' : `Enter the 6-digit code sent to ${phone}.`}
+          {step === 'phone' ? 'Enter your Indian mobile number to get a sign-in code.' : `Enter the 6-digit code sent to ${phone}.`}
         </Text>
 
         {step === 'phone' ? (
           <TextInput
             value={phone} onChangeText={setPhone} keyboardType="phone-pad" autoComplete="tel" textContentType="telephoneNumber"
-            placeholder="Mobile number" placeholderTextColor={t.sub} accessibilityLabel="Mobile number" editable={!busy}
+            placeholder="10-digit mobile number" placeholderTextColor={t.sub} accessibilityLabel="Mobile number" editable={!busy}
             style={[s.input, { color: t.text, borderColor: t.border, backgroundColor: t.surface }]}
           />
         ) : (
@@ -61,7 +61,7 @@ export function LoginScreen() {
           />
         )}
 
-        {error ? <Text accessibilityLiveRegion="polite" style={{ color: palette.errorCoral }}>{error}</Text> : null}
+        {error ? <Text accessibilityLiveRegion="polite" style={{ color: t.danger }}>{error}</Text> : null}
 
         <Pressable
           onPress={step === 'phone' ? sendCode : verify} disabled={busy || (step === 'phone' ? !phoneOk : !codeOk)}
@@ -73,7 +73,7 @@ export function LoginScreen() {
 
         {step === 'code' ? (
           <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
-            <Pressable onPress={() => { setStep('phone'); setError(null); }} accessibilityRole="button" style={{ minHeight: 44, justifyContent: 'center' }}>
+            <Pressable onPress={() => { setStep('phone'); setCode(''); setError(null); }} accessibilityRole="button" style={{ minHeight: 44, justifyContent: 'center' }}>
               <Text style={{ color: t.primary, fontWeight: '600' }}>Change number</Text>
             </Pressable>
             <Pressable onPress={sendCode} disabled={busy || wait > 0} accessibilityRole="button" style={{ minHeight: 44, justifyContent: 'center', opacity: wait > 0 ? 0.5 : 1 }}>

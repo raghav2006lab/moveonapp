@@ -1,12 +1,12 @@
 import React from 'react';
-import { View, Text, Pressable } from 'react-native';
+import { View, Text, Pressable, ScrollView } from 'react-native';
 import { palette, useTheme } from '../theme';
 import type { SeatCell, SeatMap } from '../api/bookings';
 
 const SIZE = 48;
 
 /**
- * Bus seat map. Each seat says its state in words and symbols as well as colour: free, picked (\u2713) or taken (\u2715).
+ * Bus seat map. Each seat says its state in words and symbols as well as colour: free, picked (✓) or taken (✕).
  * A seat that is not free cannot be picked.
  */
 export function SeatPicker({ map, selected, max, onToggle }: { map: SeatMap; selected: string[]; max: number; onToggle: (label: string) => void }) {
@@ -17,13 +17,13 @@ export function SeatPicker({ map, selected, max, onToggle }: { map: SeatMap; sel
 
   return (
     <View style={{ gap: 12 }}>
-      <Text style={{ color: t.sub, fontSize: 12 }}>Free  \u00b7  \u2713 Your pick  \u00b7  \u2715 Taken or not for sale</Text>
+      <Text style={{ color: t.sub, fontSize: 12 }}>Free  ·  ✓ Your pick  ·  ✕ Taken or not for sale</Text>
       {decks.map((d) => {
         const inDeck = cells.filter((c) => c.deck === d);
         const rows = Array.from(new Set(inDeck.map((c) => c.row))).sort((a, b) => a - b);
         const maxCol = Math.max(...inDeck.map((c) => c.col));
         return (
-          <View key={d} style={{ gap: 6 }}>
+          <ScrollView horizontal key={d} contentContainerStyle={{flexDirection:"column",gap:6}}>
             {decks.length > 1 ? <Text style={{ color: t.text, fontWeight: '700' }}>{d === 1 ? 'Lower deck' : 'Upper deck'}</Text> : null}
             {rows.map((r) => (
               <View key={r} style={{ flexDirection: 'row', gap: 6 }}>
@@ -44,13 +44,13 @@ export function SeatPicker({ map, selected, max, onToggle }: { map: SeatMap; sel
                       }}
                     >
                       <Text style={{ color: picked ? '#fff' : t.text, fontWeight: '700' }}>{c.label}</Text>
-                      <Text style={{ color: picked ? '#fff' : t.sub, fontSize: 10 }}>{picked ? '\u2713' : free ? ' ' : '\u2715'}</Text>
+                      <Text style={{ color: picked ? '#fff' : t.sub, fontSize: 10 }}>{picked ? '✓' : free ? ' ' : '✕'}</Text>
                     </Pressable>
                   );
                 })}
               </View>
             ))}
-          </View>
+          </ScrollView>
         );
       })}
     </View>

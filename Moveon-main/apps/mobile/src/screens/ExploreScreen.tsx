@@ -1,5 +1,6 @@
+import {Button} from '../components/Controls';
 import React, { useCallback, useState } from 'react';
-import { View, Text, Pressable, ScrollView, FlatList, ActivityIndicator, Button } from 'react-native';
+import { View, Text, Pressable, ScrollView, FlatList, ActivityIndicator } from 'react-native';
 import { useFocusEffect, useNavigation, CommonActions } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import type { RootStackParamList } from '../navigation/types';
@@ -77,7 +78,7 @@ export function ExploreScreen() {
         marginRight: 8,
       }}
     >
-      <Text style={{ color: on ? 'white' : t.text, fontWeight: '600' }}>{label}</Text>
+      <Text style={{ color: on ? (t.dark?'#09203A':'white') : t.text, fontWeight: '600' }}>{label}</Text>
     </Pressable>
   );
   return (

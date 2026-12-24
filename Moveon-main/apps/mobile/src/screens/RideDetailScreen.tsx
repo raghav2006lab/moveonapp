@@ -71,11 +71,11 @@ export function RideDetailScreen({ navigation, route }: NativeStackScreenProps<R
     <ScrollView keyboardShouldPersistTaps="handled" style={{ backgroundColor: t.bg }} contentContainerStyle={{ padding: 16, gap: 16, paddingBottom: 40 }}>
       <RouteActions ride={ride} seats={count || route.params.seats} />
       <View style={{ gap: 4 }}>
-        <Text style={{ color: m.color, fontWeight: '700' }}>{m.label}</Text>
+        <Text style={{ color: t.dark ? t.primary : m.color, fontWeight: '700' }}>{m.label}</Text>
         <Text style={{ color: t.text, fontSize: 22, fontWeight: '800' }}>{ride.origin} {'\u2192'} {ride.destination}</Text>
         <Text style={{ color: t.text }}>{formatDeparture(ride.departsAt)}</Text>
         <Text style={{ color: t.sub }}>{ride.verified ? '\u2714 Verified' : 'Not verified'} {'\u00b7'} {ride.rating === null ? 'New' : `\u2605 ${ride.rating.toFixed(1)}`} {'\u00b7'} {ride.availableSeats} seat{ride.availableSeats === 1 ? '' : 's'} left</Text>
-        {ride.isDemo ? <Text style={{ color: palette.warningAmber }}>Demo data, not a real ride</Text> : null}
+        {ride.isDemo ? <Text style={{ color: t.sub }}>Demo data, not a real ride</Text> : null}
       </View>
 
       {exclusive && <Pressable accessibilityRole="checkbox" accessibilityState={{checked:whole}} disabled={busy}
@@ -85,7 +85,7 @@ export function RideDetailScreen({ navigation, route }: NativeStackScreenProps<R
       {whole ? <Text style={{color:t.text}}>All {count} passenger seats reserved for your group</Text> : isBus ? (
         <View style={{ gap: 8 }}>
           <Text style={{ color: t.text, fontSize: 16, fontWeight: '700' }}>Choose your seats (up to {MAX_SEATS})</Text>
-          {map ? <SeatPicker map={map} selected={labels} max={MAX_SEATS} onToggle={toggle} /> : mapError ? <Text style={{ color: palette.errorCoral }}>{mapError}</Text> : <ActivityIndicator color={palette.deepIndigo} />}
+          {map ? <SeatPicker map={map} selected={labels} max={MAX_SEATS} onToggle={toggle} /> : mapError ? <Text style={{ color: t.danger }}>{mapError}</Text> : <ActivityIndicator color={palette.deepIndigo} />}
         </View>
       ) : (
         <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
@@ -114,7 +114,7 @@ export function RideDetailScreen({ navigation, route }: NativeStackScreenProps<R
       </Pressable>
 
       <PersonalInfo ready={ready}/>
-      {error ? <Text accessibilityLiveRegion="polite" style={{ color: palette.errorCoral }}>{error}</Text> : null}
+      {error ? <Text accessibilityLiveRegion="polite" style={{ color: t.danger }}>{error}</Text> : null}
 
       <Pressable onPress={book} disabled={!complete || busy || count < 1} accessibilityRole="button"
         style={({ pressed }) => ({ backgroundColor: palette.deepIndigo, borderRadius: 16, height: 52, alignItems: 'center', justifyContent: 'center', opacity: !complete || busy || count < 1 ? 0.5 : pressed ? 0.9 : 1 })}>

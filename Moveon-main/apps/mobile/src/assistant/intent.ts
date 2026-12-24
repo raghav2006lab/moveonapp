@@ -34,13 +34,13 @@ export const help = {
   report: [
     'Bookings',
     'Review missed ride',
-    'For a missed pickup, open your booking to report it after a 10-minute wait. Drivers can report from Profile → My published rides. Reports are reviewed.',
+    'For a missed pickup, open your booking to report it after a 10-minute wait. Drivers can report from Bookings → Published. Reports are reviewed.',
     'पिकअप छूटने पर 10 मिनट के बाद बुकिंग से रिपोर्ट करें। ड्राइवर प्रोफ़ाइल से रिपोर्ट करें। हर शिकायत की जाँच होगी।',
   ],
   saved: [
     'Profile',
     'Favourite routes',
-    'Choose a saved route in Profile to search again. Availability and prices can change.',
+    'Open Profile → Saved routes, reviews & alerts to search again. Availability and prices can change.',
     'प्रोफ़ाइल में पसंदीदा रास्ता चुनें। किराया और उपलब्धता बदल सकते हैं।',
   ],
   bookings: [

@@ -1,11 +1,12 @@
+import {Button} from '../components/Controls';
 import { useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import type { RootStackParamList } from '../navigation/types';
 import React, { useState } from 'react';
-import { Alert, Button, Linking, Text, View } from 'react-native';
+import { Alert,  Linking, Text, View } from 'react-native';
 import { useFocusEffect } from '@react-navigation/native';
 import { api, ApiError } from '../api/client';
-import { useTheme } from '../theme';
+import { Preview, useTheme } from '../theme';
 
 type Snapshot = {
   tracking: 'ACTIVE' | 'ENDED' | 'NOT_STARTED';
@@ -13,7 +14,7 @@ type Snapshot = {
   eta?: { seconds: number };
 };
 export function TripTools({ id, boarded, driver = false }: { id: string; boarded: boolean; driver?: boolean }) {
-  const t = useTheme();
+  const t = useTheme(); const preview=React.useContext(Preview);
   const [snapshot, setSnapshot] = useState<Snapshot>();
   const nav=useNavigation<NativeStackNavigationProp<RootStackParamList>>();
   const [pending, setPending] = useState(false);
@@ -45,10 +46,10 @@ export function TripTools({ id, boarded, driver = false }: { id: string; boarded
 
     <Text style={{ color: t.text, fontSize: 18, fontWeight: '700' }}>Trip tools</Text>
     {!driver && <Button title="Message driver" onPress={()=>nav.navigate('Chat',{bookingId:id})}/>}
-    <Button color="#B91C1C"  title={pending ? 'Sending…' : 'SOS · Alert MoveOn'} disabled={pending}
+    {preview?<Text style={{color:t.sub}}>SOS is disabled in this test build.</Text>:<Button color="#B91C1C"  title={pending ? 'Sending…' : 'SOS · Alert MoveOn'} disabled={pending}
       onPress={() => Alert.alert('Send SOS?', 'Shares your booking with MoveOn. This does not call emergency services.', [
         { text: 'Cancel' }, { text: 'Send SOS', style: 'destructive', onPress: sos },
-      ])} />
+      ])} />}
     {!driver && <>
     {!boarded && <Button title="Show pickup code" onPress={() => api<{ otp: string }>('/trips/' + id + '/otp')
       .then(r => Alert.alert('Pickup code · ' + r.otp, 'Share only when boarding the correct vehicle.')).catch(e=>Alert.alert('Pickup code unavailable',e instanceof ApiError?e.message:'Try again.'))} />}

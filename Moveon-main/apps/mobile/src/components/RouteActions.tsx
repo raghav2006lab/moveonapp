@@ -72,7 +72,7 @@ export function RouteActions({ ride, seats }: { ride: Ride | BookingDetail; seat
               method: 'POST',
               body: { id: ride.listingId, seats: Math.max(1, seats) },
             });
-            Alert.alert('Route saved', 'Find it in Profile under Favourite routes.');
+            Alert.alert('Route saved', 'Open Profile → Saved routes, reviews & alerts.');
           }}
         />
       )}

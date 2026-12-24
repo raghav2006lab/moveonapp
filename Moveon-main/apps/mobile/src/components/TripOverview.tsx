@@ -1,5 +1,6 @@
+import {Button} from '../components/Controls';
 import React, { useState, useCallback } from 'react';
-import { ActivityIndicator, Text, View, Pressable, Button } from 'react-native';
+import { ActivityIndicator, Text, View, Pressable } from 'react-native';
 import { CommonActions, useFocusEffect, useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import type { RootStackParamList } from '../navigation/types';
@@ -115,8 +116,8 @@ export function TripOverview({ history = false }: { history?: boolean }) {
       ))}
       {!history && (
         <>
-          <Button title="View all bookings" onPress={() => open('My trips')} />
-          <Button title="Manage published rides" onPress={() => open('Published')} />
+          <Button title="All my bookings" onPress={() => open('My trips')} />
+          <Button title="Published rides" onPress={() => open('Published')} />
           <Button title="Messages" onPress={() => open('Messages')} />
         </>
       )}

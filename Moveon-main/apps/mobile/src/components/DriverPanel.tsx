@@ -1,9 +1,10 @@
+import {Button} from '../components/Controls';
 import { useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import type { RootStackParamList } from '../navigation/types';
 import { TripPayment } from './TripPayment';
 import React, { useCallback, useRef, useState } from 'react';
-import { Alert, AppState, Button, Text, TextInput, View } from 'react-native';
+import { Alert, AppState,  Text, TextInput, View } from 'react-native';
 import { useFocusEffect } from '@react-navigation/native';
 import * as Location from 'expo-location';
 import { api } from '../api/client';

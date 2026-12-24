@@ -38,7 +38,7 @@ export function BookingDetailScreen({ route }: NativeStackScreenProps<RootStackP
   useEffect(() => { void load(); }, [load]);
 
 
-  if (!b) return <View style={{ flex: 1, backgroundColor: t.bg, padding: 24 }}>{error ? <Text style={{ color: palette.errorCoral }}>{error}</Text> : <ActivityIndicator color={palette.deepIndigo} />}</View>;
+  if (!b) return <View style={{ flex: 1, backgroundColor: t.bg, padding: 24 }}>{error ? <Text style={{ color: t.danger }}>{error}</Text> : <ActivityIndicator color={palette.deepIndigo} />}</View>;
 
   const m = categoryMeta[b.category];
   const unpaid = b.bookingStatus === 'REQUESTED' && (b.paymentStatus === 'PENDING' || b.paymentStatus === 'FAILED');
@@ -60,7 +60,7 @@ export function BookingDetailScreen({ route }: NativeStackScreenProps<RootStackP
     <ScrollView style={{ backgroundColor: t.bg }} contentContainerStyle={{ padding: 16, gap: 16, paddingBottom: 40 }}>
       <RouteActions ride={b} seats={b.seats} />
       <View style={{ gap: 4 }}>
-        <Text style={{ color: m.color, fontWeight: '700' }}>{m.label}</Text>
+        <Text style={{ color: t.dark ? t.primary : m.color, fontWeight: '700' }}>{m.label}</Text>
         <Text style={{ color: t.text, fontSize: 22, fontWeight: '800' }}>{b.origin} {'\u2192'} {b.destination}</Text>
         <Text style={{ color: t.text }}>{formatDeparture(b.departsAt)}</Text>
         <Text style={{ color: t.sub }}>{b.ownerName} {'\u00b7'} {b.seats} seat{b.seats === 1 ? '' : 's'}{b.seatLabels.length ? ` (${b.seatLabels.join(', ')})` : ''}</Text>
@@ -83,7 +83,7 @@ export function BookingDetailScreen({ route }: NativeStackScreenProps<RootStackP
 
       {b.refund ? <Text style={{ color: t.text }}>Refund of {rupees(b.refund.amountPaise)}: {b.refund.status === 'REFUNDED' ? 'completed' : 'processing'}</Text> : null}
       {note ? <Text accessibilityLiveRegion="polite" style={{ color: t.text }}>{note}</Text> : null}
-      {error ? <Text accessibilityLiveRegion="polite" style={{ color: palette.errorCoral }}>{error}</Text> : null}
+      {error ? <Text accessibilityLiveRegion="polite" style={{ color: t.danger }}>{error}</Text> : null}
 
       {cancellable ? (
         <Pressable onPress={cancel} disabled={busy} accessibilityRole="button" style={{ minHeight: 48, borderRadius: 14, borderWidth: 1, borderColor: t.border, alignItems: 'center', justifyContent: 'center' }}>
