@@ -246,8 +246,20 @@ test('MoveOn role acceptance over HTTP', async (t) => {
     await api(other, 'my/bookings/' + b, null, 404);
     const { conversationId } = await api(rider, 'chats/bookings/' + b, {});
     const messages = 'chats/' + conversationId + '/messages';
+    await api(rider, messages, { text: 'Where should I wait?', clientId: randomUUID() });
+    const inbox = async role => (await api(role, 'chats')).find(c => c.bookingId === b);
+    assert.equal((await inbox(owner)).unread, 1);
+    assert.equal((await inbox(owner)).id, conversationId);
+    assert.equal((await api(owner, 'chats/bookings/' + b, {})).conversationId, conversationId);
+    const [incoming] = await api(owner, messages);
+    assert.equal(incoming.mine, false);
+    assert.equal(incoming.body, 'Where should I wait?');
+    assert.equal(await inbox(other), undefined);
+    await api(owner, 'chats/' + conversationId + '/read', {upTo: incoming.id});
+    assert.equal((await inbox(owner)).unread, 0);
     await api(owner, messages, { text: 'At pickup', clientId: randomUUID() });
-    assert.equal((await api(rider, messages))[0].body, 'At pickup');
+    assert.equal((await inbox(rider)).unread, 1);
+    assert.equal((await api(rider, messages))[1].body, 'At pickup');
     await api(other, messages, null, 404);
     const pin = 'trips/' + b + '/otp',
       verify = 'trips/' + b + '/verify-otp';

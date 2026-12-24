@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Alert, Button, Linking, Text, TextInput, View } from 'react-native';
+import { Alert, AppState, Button, Linking, Text, TextInput, View } from 'react-native';
 import { useFocusEffect } from '@react-navigation/native';
 import { api, ApiError } from '../api/client';
 import { useTheme } from '../theme';
@@ -12,10 +12,11 @@ type Snapshot = {
 type Message = { id: number; body: string; mine: boolean };
 const report = (e: unknown) => Alert.alert('Request failed', e instanceof ApiError ? e.message : 'Please try again.');
 
-export function TripTools({ id, boarded, driver = false }: { id: string; boarded: boolean; driver?: boolean }) {
+export function TripTools({ id, boarded, driver = false, conversation }: { id: string; boarded: boolean; conversation?: string; driver?: boolean }) {
   const t = useTheme();
   const [snapshot, setSnapshot] = useState<Snapshot>();
-  const [chat, setChat] = useState('');
+  const [chat, setChat] = useState(conversation ?? '');
+  const read = React.useRef(0);
   const [messages, setMessages] = useState<Message[]>([]);
   const [draft, setDraft] = useState('');
   const [pending, setPending] = useState(false);
@@ -28,18 +29,25 @@ export function TripTools({ id, boarded, driver = false }: { id: string; boarded
     let timer: ReturnType<typeof setTimeout>;
     async function refresh() {
       const [location, history] = await Promise.allSettled([
-        driver ? Promise.resolve(undefined) : api<Snapshot>('/tracking/bookings/' + id),
+        driver || conversation ? Promise.resolve(undefined) : api<Snapshot>('/tracking/bookings/' + id),
         chat ? api<Message[]>('/chats/' + chat + '/messages') : Promise.resolve([] as Message[]),
       ]);
       if (!active) return;
       setSnapshot(location.status === 'fulfilled' ? location.value : undefined);
       setOffline(history.status === 'rejected');
-      if (history.status === 'fulfilled') setMessages(history.value);
+      if (history.status === 'fulfilled') {
+        setMessages(history.value);
+        const latest = history.value[history.value.length-1]?.id;
+        if (chat && latest && latest > read.current && AppState.currentState === 'active') {
+          void api('/chats/'+chat+'/read',{method:'POST',body:{upTo:latest}})
+            .then(()=>{ read.current=Math.max(latest,read.current); }).catch(()=>{});
+        }
+      }
       timer = setTimeout(refresh, 6000);
     }
     void refresh();
     return () => { active = false; clearTimeout(timer); };
-  }, [id, chat, driver]));
+  }, [id, chat, driver, conversation]));
 
   async function sos() {
     setPending(true);
@@ -66,6 +74,7 @@ export function TripTools({ id, boarded, driver = false }: { id: string; boarded
 
   const v = snapshot?.vehicle;
   return <View style={{ backgroundColor: t.surface, borderRadius: 16, padding: 16, gap: 10 }}>
+    {!conversation && <>
     <Text style={{ color: t.text, fontSize: 18, fontWeight: '700' }}>Trip tools</Text>
     <Button color="#B91C1C" title={pending ? 'Sending…' : 'SOS · Alert MoveOn'} disabled={pending}
       onPress={() => Alert.alert('Send SOS?', 'Shares your booking with MoveOn. This does not call emergency services.', [
@@ -78,6 +87,7 @@ export function TripTools({ id, boarded, driver = false }: { id: string; boarded
       : !snapshot ? 'Location unavailable' : snapshot.tracking === 'ENDED' ? 'Tracking ended' : 'Waiting for driver location'}</Text>
     {v && <Button title="Open vehicle position in Maps" onPress={() => Linking.openURL('https://maps.google.com/?q=' + v.lat + ',' + v.lng).catch(report)} />}
     {snapshot?.eta && !v?.stale && <Text style={{ color: t.text }}>Estimated arrival in {Math.ceil(snapshot.eta.seconds / 60)} min</Text>}
+    </>}
     </>}
     {!chat ? <Button title="Open ride chat" onPress={() => api<{ conversationId: string }>('/chats/bookings/' + id, { method: 'POST' })
       .then(r => setChat(r.conversationId)).catch(report)} /> : <>

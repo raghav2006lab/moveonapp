@@ -1,3 +1,4 @@
+import { RideMessages } from '../components/RideInbox';
 import { Community } from '../components/Community';
 import { DriverPanel } from '../components/DriverPanel';
 import React from 'react';
@@ -40,6 +41,7 @@ export function ProfileScreen() {
     <ScrollView style={{ backgroundColor: t.bg }} contentContainerStyle={{ paddingTop: insets.top + 12, paddingHorizontal: 16, gap: 14, paddingBottom: 40 }}>
       <Text style={{ color: t.text, fontSize: 24, fontWeight: '800' }}>Profile</Text>
       <Text style={{ color: t.sub, fontSize: 12 }}>{configured ? 'Connected to the MoveOn server' : 'Demo mode: sample data only, not connected to a server'}</Text>
+      {configured && <RideMessages />}
       {configured && <DriverPanel />}
       {configured && <Community />}
       <Text style={{ color: t.text, fontSize: 18, fontWeight: '700' }}>Cashback wallet</Text>

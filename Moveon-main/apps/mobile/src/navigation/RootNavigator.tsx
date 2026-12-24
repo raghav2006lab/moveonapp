@@ -1,3 +1,4 @@
+import { RideInbox } from '../components/RideInbox';
 import { AssistantScreen } from '../screens/AssistantScreen';
 import React from 'react';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
@@ -19,6 +20,7 @@ const Stack = createNativeStackNavigator<RootStackParamList>();
 const icons: Record<string, string> = { Home: '\u{1F3E0}', Explore: '\u{1F9ED}', Publish: '\u2795', Bookings: '\u{1F3AB}', Profile: '\u{1F464}' };
 
 function Tabs() {
+  const unread = React.useContext(RideInbox).reduce((total,c)=>total+c.unread,0);
   const t = useTheme();
   return (
     <Tab.Navigator
@@ -36,7 +38,7 @@ function Tabs() {
       <Tab.Screen name="Explore" component={ExploreScreen} />
       <Tab.Screen name="Publish" component={PublishScreen} options={{ tabBarActiveTintColor: palette.deepIndigo }} />
       <Tab.Screen name="Bookings" component={BookingsScreen} />
-      <Tab.Screen name="Profile" component={ProfileScreen} />
+      <Tab.Screen name="Profile" component={ProfileScreen} options={{tabBarBadge:unread||undefined}} />
     </Tab.Navigator>
   );
 }

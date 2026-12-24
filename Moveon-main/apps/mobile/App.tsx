@@ -1,3 +1,4 @@
+import { InboxProvider } from './src/components/RideInbox';
 import React from 'react';
 import { ActivityIndicator, Text, View, useColorScheme } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
@@ -26,7 +27,7 @@ function Gate() {
     return <View style={{ flex: 1, backgroundColor: palette.midnightNavy, alignItems: 'center', justifyContent: 'center' }}><ActivityIndicator color="#fff" /></View>;
   if (status === 'signedOut') return <LoginScreen />;
   return <View style={{flex:1}}>
-    <NavigationContainer><RootNavigator /></NavigationContainer>
+    <InboxProvider><NavigationContainer><RootNavigator /></NavigationContainer></InboxProvider>
     {testing && <Text accessibilityRole="alert" style={{backgroundColor:'#FFEDAC',color:'#462C00',textAlign:'center',padding:6,fontWeight:'700'}}>
       Test rides only · No real payments or SOS
     </Text>}
