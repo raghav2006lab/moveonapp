@@ -1,3 +1,4 @@
+import {requireProfile, photoSubmitted} from '../profile/ride-access';
 import { BadRequestException, ConflictException, ForbiddenException, Inject, Injectable, NotFoundException } from '@nestjs/common';
 import { Pool } from 'pg';
 import { Category, FeeRule, previewPlatformFee, DEFAULT_FEE_RULES } from '@moveon/shared';
@@ -7,6 +8,7 @@ import { PlatformFeesService } from '../platform-fees/platform-fees.service';
 
 export interface Place { name: string; lat: number; lng: number }
 export interface PublishListingDto {
+  locationAllowed?: boolean;
   category: Category;
   cityId: string;           // required: the city ban check cannot be skipped by leaving it out
   vehicleId?: string;       // required for all except BUS
@@ -78,6 +80,8 @@ export class ListingsService {
     const distanceKm = km(dto.origin, dto.dest) * ROAD_FACTOR;
 
     return withTransaction(this.pool, async (c) => {
+      await requireProfile(c,userId);
+      if(dto.category!=="BUS" && dto.locationAllowed!==true) throw new ForbiddenException("Allow location while using MoveOn to publish.");
       // 1. Publisher must hold the VERIFIED role for this category (checked in DB, not from the token).
       const role = await c.query(`SELECT 1 FROM user_roles WHERE user_id=$1 AND role=$2 AND status='VERIFIED'`, [userId, ROLE_FOR[dto.category]]);
       if (!role.rowCount) throw new ForbiddenException('Verification for this category is not complete');
@@ -97,12 +101,13 @@ export class ListingsService {
         operatorId = dto.operatorId;
       } else {
         if (!dto.vehicleId) throw new BadRequestException('vehicleId required');
-        const v = await c.query(`SELECT vehicle_type, is_commercial, seats, status FROM vehicles WHERE id=$1 AND owner_id=$2`, [dto.vehicleId, userId]);
+        const v = await c.query(`SELECT vehicle_type, is_commercial, seats, status, ${photoSubmitted} AS photo FROM vehicles WHERE id=$1 AND owner_id=$2`, [dto.vehicleId, userId]);
         const veh = v.rows[0];
         if (!veh) throw new NotFoundException('Vehicle not found');
         if (veh.status !== 'VERIFIED') throw new ForbiddenException('Vehicle is not verified');
         if ((dto.category === 'BIKE_POOL') !== (veh.vehicle_type === 'BIKE'))
           throw new BadRequestException('Select a vehicle matching the ride category');
+        if(!veh.photo) throw new ForbiddenException("Submit a photo of this vehicle first");
         // Separation: personal categories only with private vehicles; taxi only with commercial vehicles.
         if (dto.category === 'TAXI' && !veh.is_commercial) throw new ForbiddenException('Taxi requires a commercial vehicle');
         if (dto.category !== 'TAXI' && veh.is_commercial) throw new ForbiddenException('Commercial vehicles cannot be used for private cost-sharing');

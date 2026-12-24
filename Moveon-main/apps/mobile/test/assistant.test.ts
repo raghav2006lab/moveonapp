@@ -189,3 +189,11 @@ it('separates active, completed and cancelled reservations',()=>{
   expect(matchesBooking('REQUESTED','Active')).toBe(true);
   expect(matchesBooking('CANCELLED','Cancelled')).toBe(true);
 });
+
+import {offsetPin} from '../src/mapPoint';
+it('keeps centre taps fixed and moves north-east on a top-right tap',()=>{
+ const p=offsetPin(30,77,12,0,0);
+ expect(p.lat).toBeCloseTo(30);expect(p.lng).toBeCloseTo(77);
+ const ne=offsetPin(30,77,12,.25,-.25);
+ expect(ne.lat).toBeGreaterThan(30);expect(ne.lng).toBeCloseTo(77+90/4096,6);
+});

@@ -1,9 +1,11 @@
+import { MapPin } from './MapPin';
+import { API_CONFIGURED } from '../config';
 import React, { useEffect, useState } from 'react';
 import { View, Text, TextInput, Pressable, StyleSheet } from 'react-native';
 import { useTheme, palette } from '../theme';
 import { Place, placeProvider } from '../places';
 
-function PlaceField({ label, value, onChange }: { label: string; value: Place | null; onChange: (p: Place | null) => void }) {
+export function PlaceField({ label, value, onChange }: { label: string; value: Place | null; onChange: (p: Place | null) => void }) {
   const t = useTheme();
   const [text, setText] = useState('');
   const [options, setOptions] = useState<Place[]>([]);
@@ -23,6 +25,7 @@ function PlaceField({ label, value, onChange }: { label: string; value: Place | 
         placeholder={label} placeholderTextColor={t.sub} accessibilityLabel={label}
         style={[s.input, { color: t.text, borderColor: value ? palette.successGreen : t.border }]}
       />
+      {API_CONFIGURED && <MapPin label={label} value={value} onChange={p=>{setText('');setOptions([]);onChange(p)}}/>}
       {options.map((p) => (
         <Pressable key={p.name} onPress={() => { onChange(p); setText(''); setOptions([]); }} accessibilityRole="button" accessibilityLabel={`Choose ${p.name}`}
           style={[s.option, { borderColor: t.border }]}>
@@ -38,12 +41,12 @@ export function SearchCard({ onSearch }: { onSearch: (q: { from: Place; to: Plac
   const [from, setFrom] = useState<Place | null>(null);
   const [to, setTo] = useState<Place | null>(null);
   const [passengers, setPassengers] = useState(1);
-  const ready = !!from && !!to && from.name !== to.name;
+  const ready = !!from && !!to && (from.lat !== to.lat || from.lng !== to.lng);
   return (
     <View style={[s.card, { backgroundColor: t.surface, borderColor: t.border }]}>
-      <PlaceField label="From (city)" value={from} onChange={setFrom} />
-      <PlaceField label="To (city)" value={to} onChange={setTo} />
-      <Text style={{ color: t.sub, fontSize: 12 }}>Pick a city from the list. Street-level places come when a maps service is connected.</Text>
+      <PlaceField label="Pickup city or pin" value={from} onChange={setFrom} />
+      <PlaceField label="Destination city or pin" value={to} onChange={setTo} />
+      <Text style={{ color: t.sub, fontSize: 12 }}>Choose a city first to start the map nearby.</Text>
       <View style={s.row}>
         <Text style={{ color: t.sub }}>Seats needed</Text>
         <View style={s.stepper}>

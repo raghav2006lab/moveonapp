@@ -6,10 +6,11 @@
     "orientation": "portrait",
     "plugins": [
       "expo-notifications",
+      ["expo-image-picker", {"photosPermission":"Choose a vehicle photo for private review.","microphonePermission":false,"cameraPermission":false}],
       [
         "expo-location",
         {
-          "locationWhenInUsePermission": "Share your position with confirmed passengers while you keep the driver panel open."
+          "locationWhenInUsePermission": "Choose a pickup, publish rides and share your position while the driver panel is open."
         }
       ],
       [

@@ -1,3 +1,4 @@
+import {PersonalInfo} from '../components/RideSetup';
 import { RouteActions } from '../components/RouteActions';
 import React, { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, Text, View } from 'react-native';
@@ -24,6 +25,7 @@ export function RideDetailScreen({ navigation, route }: NativeStackScreenProps<R
   const [useCashback, setUseCashback] = useState(false);
   const [map, setMap] = useState<SeatMap | null>(null);
   const [mapError, setMapError] = useState<string | null>(null);
+  const [complete,ready]=useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const key = useRef(newKey());
@@ -54,7 +56,7 @@ export function RideDetailScreen({ navigation, route }: NativeStackScreenProps<R
   const toggle = (l: string) => setLabels((cur) => (cur.includes(l) ? cur.filter((x) => x !== l) : [...cur, l]));
 
   const book = async () => {
-    if (busy || count < 1) return;
+    if (!complete || busy || count < 1) return;
     setBusy(true); setError(null);
     try {
       const r = await createBooking({ listingId: ride.listingId, seats: count, fullVehicle: whole || undefined, seatLabels: isBus ? labels : undefined, applyCashback: useCashback || undefined, idempotencyKey: key.current });
@@ -66,7 +68,7 @@ export function RideDetailScreen({ navigation, route }: NativeStackScreenProps<R
   };
 
   return (
-    <ScrollView style={{ backgroundColor: t.bg }} contentContainerStyle={{ padding: 16, gap: 16, paddingBottom: 40 }}>
+    <ScrollView keyboardShouldPersistTaps="handled" style={{ backgroundColor: t.bg }} contentContainerStyle={{ padding: 16, gap: 16, paddingBottom: 40 }}>
       <RouteActions ride={ride} seats={count || route.params.seats} />
       <View style={{ gap: 4 }}>
         <Text style={{ color: m.color, fontWeight: '700' }}>{m.label}</Text>
@@ -111,11 +113,12 @@ export function RideDetailScreen({ navigation, route }: NativeStackScreenProps<R
         <Text style={{ color: t.text, flex: 1 }}>{balance === undefined ? 'Cashback balance unavailable' : 'Use cashback · ' + rupees(balance) + ' available'}</Text>
       </Pressable>
 
+      <PersonalInfo ready={ready}/>
       {error ? <Text accessibilityLiveRegion="polite" style={{ color: palette.errorCoral }}>{error}</Text> : null}
 
-      <Pressable onPress={book} disabled={busy || count < 1} accessibilityRole="button"
-        style={({ pressed }) => ({ backgroundColor: palette.deepIndigo, borderRadius: 16, height: 52, alignItems: 'center', justifyContent: 'center', opacity: busy || count < 1 ? 0.5 : pressed ? 0.9 : 1 })}>
-        {busy ? <ActivityIndicator color="#fff" /> : <Text style={{ color: '#fff', fontSize: 16, fontWeight: '700' }}>{count < 1 ? 'Choose a seat' : 'Book · pay after ride'}</Text>}
+      <Pressable onPress={book} disabled={!complete || busy || count < 1} accessibilityRole="button"
+        style={({ pressed }) => ({ backgroundColor: palette.deepIndigo, borderRadius: 16, height: 52, alignItems: 'center', justifyContent: 'center', opacity: !complete || busy || count < 1 ? 0.5 : pressed ? 0.9 : 1 })}>
+        {busy ? <ActivityIndicator color="#fff" /> : <Text style={{ color: '#fff', fontSize: 16, fontWeight: '700' }}>{!complete ? 'Complete your profile to book' : count < 1 ? 'Choose a seat' : 'Book · pay after ride'}</Text>}
       </Pressable>
     </ScrollView>
   );

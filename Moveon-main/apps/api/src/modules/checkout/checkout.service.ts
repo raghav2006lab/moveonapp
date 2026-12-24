@@ -1,3 +1,4 @@
+import {requireProfile} from '../profile/ride-access';
 import {
   BadRequestException,
   ConflictException,
@@ -48,6 +49,7 @@ export class CheckoutService {
     const created = await withTransaction(this.pool, async (c) => {
       const dup = await c.query(`SELECT id, payable FROM bookings WHERE idempotency_key=$1`, [key]);
       if (dup.rows[0]) return { id: dup.rows[0].id as string, payable: Number(dup.rows[0].payable), replay: true };
+      await requireProfile(c, passengerId);
 
       const lq = await c.query(
         `SELECT l.*, bo.owner_user_id AS operator_owner, v.vehicle_type FROM listings l LEFT JOIN bus_operators bo ON bo.id=l.operator_id LEFT JOIN vehicles v ON v.id=l.vehicle_id WHERE l.id=$1 FOR UPDATE OF l`,

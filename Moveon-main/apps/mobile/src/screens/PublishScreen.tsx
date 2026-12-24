@@ -4,7 +4,10 @@ const nextHour = () => new Date(Math.ceil((Date.now()+3600000)/60000)*60000);
 import React, { useMemo, useState } from 'react';
 import { api, ApiError } from '../api/client';
 import { API_CONFIGURED } from '../config';
-import { placeProvider } from '../places';
+import {PersonalInfo,Vehicles} from '../components/RideSetup';
+import {PlaceField} from '../components/SearchCard';
+import {allowLocation} from '../components/MapPin';
+import { Place,CITIES } from '../places';
 import { Alert, Button, ScrollView, View, Text, TextInput, Pressable } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTheme, palette, categoryMeta, CategoryKey } from '../theme';
@@ -28,7 +31,9 @@ export function PublishScreen() {
   const [options, setOptions] = useState<Options>();
   const [cityId, city] = useState('');
   const [vehicleId, vehicle] = useState('');
-  const [destination, dest] = useState('');
+  const [origin,pick]=useState<Place|null>(null);
+  const [target,drop]=useState<Place|null>(null);
+  const [complete,ready]=useState(false);
   const [departure, depart] = useState(nextHour);
   const [busy, setBusy] = useState(false);
   const [published, setPublished] = useState(false);
@@ -37,22 +42,18 @@ export function PublishScreen() {
   React.useEffect(() => { if (API_CONFIGURED) void load(); }, []);
 
   const cities = options?.cities.filter(c => c.category === cat) ?? [];
-  const vehicles = options?.vehicles.filter(v => v.commercial === (cat === 'TAXI') && (v.type === 'BIKE') === (cat === 'BIKE_POOL')) ?? [];
   async function publish() {
     const source = cities.find(c => c.id === cityId);
     const date = departure;
-    if (!source || !vehicles.some(v => v.id === vehicleId)) return Alert.alert('Select a city and verified vehicle');
+    if (!source || !vehicleId) return Alert.alert('Select a city and verified vehicle');
     if (date.getTime() <= Date.now() || date.getTime() > Date.now()+90*86400000)
       return Alert.alert('Choose a future departure within 90 days.');
     if (!/^\d+(\.\d{1,2})?$/.test(amount) || Number(amount) <= 0) return Alert.alert('Enter a valid price per seat');
     setBusy(true);
     try {
-      const exact = async (name: string) => (await placeProvider.search(name)).find(p => p.name.toLowerCase() === name.trim().toLowerCase());
-      const origin = await exact(source.name);
-      const target = await exact(destination);
-      if (!origin || !target || origin.name === target.name) return Alert.alert('Choose two different supported cities');
+      if(!complete || !origin || !target || !await allowLocation())return;
       await api('/listings', { method: 'POST', body: {
-        category: cat, cityId, vehicleId, origin, dest: target, departsAt: date.toISOString(),
+        locationAllowed:true, category: cat, cityId, vehicleId, origin, dest: target, departsAt: date.toISOString(),
         allowsFullVehicle: cat === 'TAXI' && exclusive, totalSeats: seats, pricePerSeat: inr(Number(amount)),
       } });
       setPublished(true);
@@ -70,12 +71,12 @@ export function PublishScreen() {
   const gross = inr(Number(amount) || 0) * (seats);
 
   return (
-    <ScrollView style={{ backgroundColor: t.bg }} contentContainerStyle={{ paddingTop: insets.top + 12, paddingHorizontal: 16, paddingBottom: 40, gap: 16 }}>
+    <ScrollView keyboardShouldPersistTaps="handled" style={{ backgroundColor: t.bg }} contentContainerStyle={{ paddingTop: insets.top + 12, paddingHorizontal: 16, paddingBottom: 40, gap: 16 }}>
       <Text style={{ color: t.text, fontSize: 24, fontWeight: '800' }}>Publish a journey</Text>
 
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
         {publishable.map((c) => (
-          <Pressable key={c} onPress={() => { setCat(c); setExclusive(false); city(''); vehicle(''); setSeats(1); }} accessibilityRole="button" accessibilityState={{ selected: cat === c }}
+          <Pressable key={c} onPress={() => { setCat(c); setExclusive(false); city(''); pick(null); vehicle(''); setSeats(1); }} accessibilityRole="button" accessibilityState={{ selected: cat === c }}
             style={{ paddingHorizontal: 14, height: 44, justifyContent: 'center', borderRadius: 999, backgroundColor: cat === c ? categoryMeta[c].color : t.surface, borderWidth: 1, borderColor: categoryMeta[c].color }}>
             <Text style={{ color: cat === c ? '#fff' : t.text, fontWeight: '600' }}>{categoryMeta[c].label}</Text>
           </Pressable>
@@ -85,14 +86,15 @@ export function PublishScreen() {
       <Text style={{ color: t.sub }}>{cat === 'CAR_POOL' ? 'Lawful private cost-sharing only — not a commercial taxi service.' : cat === 'TAXI' ? 'Only verified commercial drivers with valid permits can publish taxi services.' : cat === 'BIKE_POOL' ? 'Available only in cities where bike pooling is legally permitted.' : 'Publish one commute departure.'}</Text>
 
       {API_CONFIGURED && <>
-        <Text style={{ color: t.text }}>Departure city · approximate city centres</Text>
+        <Text style={{ color: t.text }}>Departure service area</Text>
         {!options && <Button title="Reload options" onPress={load} />}
         {options && !cities.length && <Text style={{ color: t.sub }}>No enabled cities for this category.</Text>}
-        {cities.map(c => <Button key={c.id} title={(cityId === c.id ? '✓ ' : '') + c.name + ', ' + c.state} onPress={() => city(c.id)} />)}
-        <Text style={{ color: t.text }}>Verified vehicle</Text>
-        {options && !vehicles.length && <Text style={{ color: t.sub }}>No eligible verified vehicle.</Text>}
-        {vehicles.map(v => <Button key={v.id} title={(vehicleId === v.id ? '✓ ' : '') + v.label} onPress={() => vehicle(v.id)} />)}
-        <TextInput value={destination} onChangeText={dest} placeholder="Destination city" placeholderTextColor={t.sub} style={{ color: t.text, padding: 14, backgroundColor: t.surface }} />
+        {cities.map(c => <Button key={c.id} title={(cityId === c.id ? '✓ ' : '') + c.name + ', ' + c.state} onPress={() => {city(c.id);pick(CITIES.find(p=>p.name===c.name)??null)}} />)}
+        <PlaceField label="Pickup" value={origin} onChange={pick}/>
+        <PlaceField label="Destination" value={target} onChange={drop}/>
+        <PersonalInfo ready={ready}/>
+        <Vehicles cat={cat} key={cat} selected={vehicleId} select={vehicle}/>
+        <Text style={{color:t.sub}}>Allow location while using MoveOn to publish. GPS only sets your pickup when you choose it.</Text>
       </>}
       <DeparturePicker value={departure} onChange={depart}/>
       <Text style={{ color: t.text }}>Price per seat (₹)</Text>
@@ -126,10 +128,12 @@ export function PublishScreen() {
 
       <Pressable disabled={!API_CONFIGURED || busy} onPress={() => {
         if (published) { depart(nextHour()); setPublished(false); return; }
-        if (!cityId || !vehicleId || !destination.trim()) return Alert.alert('Choose a departure city, vehicle and destination.');
+        if(!complete)return Alert.alert('Save your personal information first');
+        if(!vehicleId)return Alert.alert('Submit a photo and select a verified vehicle');
+        if(!cityId||!origin||!target||(origin.lat===target.lat&&origin.lng===target.lng))return Alert.alert('Select a service area and two different stops');
         if (departure.getTime() <= Date.now() || departure.getTime()>Date.now()+90*86400000) return Alert.alert('Choose a future departure within 90 days.');
         if (!Number.isFinite(Number(amount)) || Number(amount)<=0) return Alert.alert('Check your fare.');
-        Alert.alert('Publish journey?', cities.find(c=>c.id===cityId)?.name + ' → ' + destination.trim() + '\n' + formatDeparture(departure.toISOString()) + ' IST\n' + seats + ' seat(s) · ₹' + amount + ' each', [{ text: 'Cancel' }, { text: 'Publish', onPress: publish }]);
+        Alert.alert('Publish journey?', origin.name + ' → ' + target.name + '\n' + formatDeparture(departure.toISOString()) + ' IST\n' + seats + ' seat(s) · ₹' + amount + ' each', [{ text: 'Cancel' }, { text: 'Publish', onPress: publish }]);
       }} accessibilityRole="button" style={{ backgroundColor: palette.deepIndigo, height: 52, borderRadius: 16, alignItems: 'center', justifyContent: 'center' }}>
         <Text style={{ color: '#fff', fontWeight: '700', fontSize: 16 }}>{!API_CONFIGURED ? 'Demo · preview only' : busy ? 'Publishing…' : published ? 'Published · start another ride' : 'Review and publish'}</Text>
       </Pressable>

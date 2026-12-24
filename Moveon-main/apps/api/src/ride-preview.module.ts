@@ -1,3 +1,4 @@
+import {ProfileModule} from './modules/profile/profile.module';
 import { Module } from '@nestjs/common';
 import { DbModule } from './db/db.module';
 import { HealthController } from './health.controller';
@@ -11,7 +12,7 @@ import { TripsController } from './modules/safety/safety.controllers';
 import { TripsService } from './modules/safety/trips.service';
 
 @Module({
-  imports: [DbModule, AuthModule, ListingsModule, CheckoutModule, MyBookingsModule, TrackingModule, ChatModule],
+  imports: [ProfileModule, DbModule, AuthModule, ListingsModule, CheckoutModule, MyBookingsModule, TrackingModule, ChatModule],
   controllers: [HealthController, TripsController],
   providers: [TripsService],
 })

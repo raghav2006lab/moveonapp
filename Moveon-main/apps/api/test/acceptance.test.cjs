@@ -89,7 +89,7 @@ async function setup(t, preview = false) {
       const req = require('node:http').request(
         url + '/' + path,
         {
-          method: body ? 'POST' : 'GET',
+          method: path==='profile' && body ? 'PATCH' : body ? 'POST' : 'GET',
           headers: {
             'Content-Type': 'application/json',
             ...(role ? { Authorization: 'Bearer ' + accounts[role].token } : {}),
@@ -160,7 +160,9 @@ test('MoveOn role acceptance over HTTP', async (t) => {
     }
   });
   const cityId = await id("INSERT INTO cities(name,state,active) VALUES('Delhi','Delhi',true) RETURNING id");
+  await sql("UPDATE users SET full_name='Test user', email=id::text||'@example.org'");
   const route = {
+    locationAllowed:true,
     cityId,
     origin: { name: 'Delhi', lat: 28.61, lng: 77.2 },
     dest: { name: 'Chandigarh', lat: 30.73, lng: 76.78 },
@@ -194,6 +196,7 @@ test('MoveOn role acceptance over HTTP', async (t) => {
         ],
       );
     }
+    if(dto.vehicleId)await sql("INSERT INTO documents(user_id,vehicle_id,doc_type,storage_key) SELECT owner_id,id,'VEHICLE_PHOTO',id::text FROM vehicles WHERE id=$1",[dto.vehicleId]);
     await api(rider, 'listings', dto, 403);
     if (category === 'BIKE_POOL' || category === 'CAR_POOL') {
       const wrong = await id(
@@ -303,7 +306,35 @@ test('restricted two-phone preview from login to reservation', async (t) => {
     departsAt: new Date(Date.now() + 600000).toISOString(),
   };
   await api('passenger', 'listings', dto, 403);
+  dto.locationAllowed=true;
+  await api('driver','listings',dto,403);
+  await api('driver','profile',{fullName:'Test driver',email:'driver@example.org'},200);
+  await api('driver','listings',dto,403);
+  process.env.S3_BUCKET='test-bucket';
+  const storage=load('modules/verification/s3.provider').S3Storage.prototype;
+  t.mock.method(storage,'presignUpload',async ({key})=>({fields:{key},uploadUrl:'https://example.invalid'}));
+  const check=t.mock.method(storage,'check',async ()=>{});
+  const photo='profile/vehicles/photo';
+  const vehicleId=dto.vehicleId;
+  await api('passenger',photo,{vehicleId},400);
+  const {key}=await api('driver',photo,{vehicleId});
+  await api('driver',photo,{vehicleId,key:'docs/another-user/file'},400);
+  await api('driver',photo,{vehicleId,key});
+  assert.equal(check.mock.calls.length,1);
+  assert.deepEqual(check.mock.calls[0].arguments,[key,{'image/jpeg':4000000}]);
+  process.env.MAPBOX_TOKEN='test-token';
+  t.mock.method(globalThis,'fetch',async url=>{
+    assert.match(url,/static\/77,28,12\/512x512/);
+    return new Response('tile');
+  });
+  const tile=await api('driver','map',{lat:28,lng:77,zoom:12});
+  assert.equal(tile.image,'data:image/png;base64,dGlsZQ==');
+  await api('driver','listings',{...dto,locationAllowed:false},403);
+  assert.equal((await api('driver','profile/vehicles'))[0].photo,true);
+  await api('driver','map',{lat:91,lng:0,zoom:12},400);
   const { listingId } = await api('driver', 'listings', dto);
+  await api('passenger','checkout/bookings',{listingId,seats:1,idempotencyKey:randomUUID()},403);
+  await api('passenger','profile',{fullName:'Test rider',email:'rider@example.org'},200);
   assert.deepEqual(await api('driver', 'search?fromLat=28.61&fromLng=77.2&toLat=30.73&toLng=76.78&seats=2'), []);
   const [match] = await api('passenger', 'search?fromLat=28.61&fromLng=77.2&toLat=30.73&toLng=76.78&seats=2');
   assert.equal(match.listingId, listingId);

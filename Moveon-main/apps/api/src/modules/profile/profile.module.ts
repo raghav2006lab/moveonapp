@@ -1,3 +1,4 @@
+import { RideSetupController } from "./ride-setup.controller";
 import { BadRequestException, ConflictException, Controller, Delete, Get, Body, Inject, Injectable, Param, Patch, Post, UseGuards, Module } from '@nestjs/common';
 import { Pool } from 'pg';
 import { PG_POOL } from '../../db/db.module';
@@ -19,8 +20,8 @@ export class ProfileService {
   }
 
   async update(userId: string, b: { fullName?: string; email?: string; cityId?: string }) {
-    if (b.fullName !== undefined && (b.fullName.trim().length < 2 || b.fullName.length > 80)) throw new BadRequestException('Name must be 2-80 characters');
-    if (b.email !== undefined && !EMAIL_RE.test(b.email)) throw new BadRequestException('Enter a valid email');
+    if (b.fullName !== undefined && (typeof b.fullName !== "string" || b.fullName.trim().length < 2 || b.fullName.length > 80)) throw new BadRequestException('Name must be 2-80 characters');
+    if (b.email !== undefined && (typeof b.email !== "string" || !EMAIL_RE.test(b.email))) throw new BadRequestException('Enter a valid email');
     await this.pool.query(
       `UPDATE users SET full_name = COALESCE($2, full_name),
               email_verified = CASE WHEN $3::text IS NOT NULL AND $3 IS DISTINCT FROM email THEN FALSE ELSE email_verified END,
@@ -62,5 +63,5 @@ export class ProfileController {
   @Delete('emergency-contacts/:id') remove(@CurrentUser() u: JwtPayload, @Param('id') id: string) { return this.p.removeContact(u.sub, id); }
 }
 
-@Module({ imports: [AuthModule], providers: [ProfileService], controllers: [ProfileController] })
+@Module({ imports: [AuthModule], providers: [ProfileService], controllers: [ProfileController, RideSetupController] })
 export class ProfileModule {}

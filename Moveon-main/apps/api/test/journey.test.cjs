@@ -57,7 +57,10 @@ require('node:test')('migrated database: settings, booking, driver tools and com
   ).rows[0].id;
   const fees = new (load('platform-fees/platform-fees.service').PlatformFeesService)();
   const listings = new (load('listings/listings.service').ListingsService)(pool, fees);
+  await db.query("UPDATE users SET full_name='Test user', email=id::text||'@example.org'");
+  await db.query("INSERT INTO documents(user_id,vehicle_id,doc_type,storage_key) SELECT owner_id,id,'VEHICLE_PHOTO',id::text FROM vehicles WHERE id=$1",[vehicleId]);
   const { listingId } = await listings.publish(driver, {
+    locationAllowed:true,
     category: 'CAR_POOL',
     vehicleId,
     cityId: cities[0].id,
@@ -212,7 +215,9 @@ require('node:test')('migrated database: settings, booking, driver tools and com
     )
   ).rows[0];
   await save('cities', { id: cities[0].id, category: 'TAXI', enabled: true });
+  await db.query("INSERT INTO documents(user_id,vehicle_id,doc_type,storage_key) SELECT owner_id,id,'VEHICLE_PHOTO',id::text FROM vehicles WHERE id=$1",[taxi.id]);
   const ride = await listings.publish(driver, {
+    locationAllowed:true,
     category: 'TAXI',
     vehicleId: taxi.id,
     cityId: cities[0].id,
@@ -256,6 +261,7 @@ require('node:test')('migrated database: settings, booking, driver tools and com
 
   const fresh=async key=>{
    const listing=await listings.publish(driver, {
+    locationAllowed:true,
     category: 'TAXI',
     vehicleId: taxi.id,
     cityId: cities[0].id,
