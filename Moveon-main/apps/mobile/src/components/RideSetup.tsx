@@ -109,7 +109,7 @@ export function Vehicles({
   selected,
 }: {
   cat: string;
-  select: (id: string) => void;
+  select: (id: string,capacity:number) => void;
   selected: string;
 }) {
   const t = useTheme();
@@ -188,7 +188,7 @@ export function Vehicles({
             {c.status === 'VERIFIED' && c.photo && (
               <Button
                 title={selected === c.id ? '✓ Selected' : 'Use this vehicle'}
-                onPress={() => select(c.id)}
+                onPress={() => select(c.id,c.seats-1)}
               />
             )}
           </View>

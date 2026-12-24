@@ -30,9 +30,9 @@ function Chip({ label, on, onPress }: { label: string; on: boolean; onPress: () 
 export function ResultsScreen({ navigation, route }: NativeStackScreenProps<RootStackParamList, 'Results'>) {
   const t = useTheme();
   const { from, to, passengers, category } = route.params;
-  const [sort, setSort] = useState<SortKey>('best');
-  const [day, setDay] = useState<DayKey>('any');
-  const [verifiedOnly, setVerifiedOnly] = useState(false);
+  const [sort, setSort] = useState<SortKey>(route.params.sort??'best');
+  const [day, setDay] = useState<DayKey>(route.params.day==='Today'?'today':route.params.day==='Tomorrow'?'tomorrow':'any');
+  const [verifiedOnly, setVerifiedOnly] = useState(route.params.verifiedOnly??false);
   const [rides, setRides] = useState<Ride[] | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -70,7 +70,7 @@ export function ResultsScreen({ navigation, route }: NativeStackScreenProps<Root
   const header = (
     <View style={{ gap: 10, paddingBottom: 8 }}>
       <Text style={{ color: t.sub }}>
-        {passengers} seat{passengers > 1 ? 's' : ''}{category ? ` \u00b7 ${categoryMeta[category].label}` : ' \u00b7 All types'} \u00b7 within {CITY_RADIUS_KM} km of each city centre
+        {passengers} seat{passengers > 1 ? 's' : ''}{category ? ` \u00b7 ${categoryMeta[category].label}` : ' \u00b7 All types'} \u00b7 within {CITY_RADIUS_KM} km of each selected stop
       </Text>
       <ScrollView horizontal showsHorizontalScrollIndicator={false}>
         {DAYS.map((d) => <Chip key={d.key} label={d.label} on={day === d.key} onPress={() => setDay(d.key)} />)}

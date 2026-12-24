@@ -33,6 +33,11 @@ export class ListingsController {
 export class SearchController {
   constructor(private search: SearchService) {}
 
+  @Get('explore')
+  explore(@CurrentUser() u: JwtPayload, @Query() q: Record<string,string>) {
+    return this.search.explore(u.sub, q);
+  }
+
   @Get('search')
   find(@CurrentUser() u: JwtPayload, @Query() q: Record<string, string>) {
     const params: SearchParams = {

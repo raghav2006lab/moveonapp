@@ -20,6 +20,17 @@ const summary = (r: any) => ({
 export class MyBookingsService {
   constructor(@Inject(PG_POOL) private pool: Pool) {}
 
+  async published(userId:string) {
+    const {rows}=await this.pool.query(`SELECT l.id,l.origin_name AS origin,l.dest_name AS destination,
+      l.departs_at AS "departsAt",l.trip_status AS "tripStatus",l.total_seats AS seats,
+      count(b.id) FILTER (WHERE b.booking_status IN ('CONFIRMED','COMPLETED'))::int AS bookings
+      FROM listings l LEFT JOIN bus_operators op ON op.id=l.operator_id
+      LEFT JOIN bookings b ON b.listing_id=l.id
+      WHERE COALESCE(l.publisher_id,op.owner_user_id)=$1
+      GROUP BY l.id ORDER BY l.created_at DESC LIMIT 50`,[userId]);
+    return rows;
+  }
+
   async list(userId: string) {
     const { rows } = await this.pool.query(`${BASE} WHERE b.passenger_id=$1 ORDER BY l.departs_at DESC LIMIT 50`, [userId]);
     return rows.map(summary);

@@ -23,7 +23,7 @@ export function RideCard({ ride, onPress }: { ride: Ride; onPress?: () => void }
       </View>
       <Text style={{ color: t.text }}>{formatDeparture(ride.departsAt)}</Text>
       <Text style={{ color: t.sub }}>{seats}{ride.allowsFullVehicle ? ' \u00b7 Full vehicle available' : ''}</Text>
-      <Text style={{ color: t.sub }}>Starts {ride.pickupDistanceKm} km from your pickup \u00b7 ends {ride.dropDistanceKm} km from your drop</Text>
+      {ride.pickupDistanceKm!=null && ride.dropDistanceKm!=null && <Text style={{ color: t.sub }}>Starts {ride.pickupDistanceKm} km from your pickup \u00b7 ends {ride.dropDistanceKm} km from your drop</Text>}
       <View style={s.bottom}>
         <Text style={{ color: ride.verified ? palette.successGreen : t.sub }}>{who} \u00b7 {rating}</Text>
         <Text style={{ color: t.text, fontSize: 18, fontWeight: '800' }}>{rupees(ride.pricePerSeat)}<Text style={{ fontSize: 12, fontWeight: '400', color: t.sub }}> / seat</Text></Text>

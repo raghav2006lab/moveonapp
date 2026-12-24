@@ -197,3 +197,11 @@ it('keeps centre taps fixed and moves north-east on a top-right tap',()=>{
  const ne=offsetPin(30,77,12,.25,-.25);
  expect(ne.lat).toBeGreaterThan(30);expect(ne.lng).toBeCloseTo(77+90/4096,6);
 });
+
+import {orderTrips} from '../src/bookingFilter';
+it('shows upcoming bookings first, then newest history without mutating the source',()=>{
+ const b=(bookingStatus:string,day:number)=>({bookingStatus,departsAt:'2027-01-0'+day});
+ const rows=[b('CANCELLED',1),b('CONFIRMED',5),b('COMPLETED',2),b('REQUESTED',4)];
+ expect(orderTrips(rows)).toEqual([rows[3],rows[1],rows[2],rows[0]]);
+ expect(rows[0].bookingStatus).toBe('CANCELLED');
+});

@@ -333,6 +333,11 @@ test('restricted two-phone preview from login to reservation', async (t) => {
   assert.equal((await api('driver','profile/vehicles'))[0].photo,true);
   await api('driver','map',{lat:91,lng:0,zoom:12},400);
   const { listingId } = await api('driver', 'listings', dto);
+  assert.equal((await api('passenger','explore?category=CAR_POOL&verifiedOnly=true'))[0].listingId,listingId);
+  assert.deepEqual(await api('driver','explore'),[]);
+  assert.deepEqual(await api('passenger','explore?category=BUS'),[]);
+  await api('passenger','explore?category=invalid',null,400);
+  await api(null,'explore',null,401);
   await api('passenger','checkout/bookings',{listingId,seats:1,idempotencyKey:randomUUID()},403);
   await api('passenger','profile',{fullName:'Test rider',email:'rider@example.org'},200);
   assert.deepEqual(await api('driver', 'search?fromLat=28.61&fromLng=77.2&toLat=30.73&toLng=76.78&seats=2'), []);
@@ -343,6 +348,10 @@ test('restricted two-phone preview from login to reservation', async (t) => {
     seats: 2,
     idempotencyKey: randomUUID(),
   });
+  assert.deepEqual(await api('passenger','explore'),[]);
+  assert.deepEqual(await api('passenger','my/bookings/published'),[]);
+  assert.equal((await api('driver','my/bookings/published'))[0].bookings,1);
+  assert.equal((await api('passenger','my/bookings'))[0].bookingId,bookingId);
   assert.equal((await api('driver', 'tracking/mine'))[0].passengers.length, 1);
   assert.equal((await api('passenger', 'my/bookings/' + bookingId)).listingId, listingId);
   assert.equal((await api('passenger', 'payments/' + bookingId + '/status', {})).enabled, false);

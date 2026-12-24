@@ -34,7 +34,21 @@ export class SearchService {
    * Returns REAL inventory only (SCHEDULED, future, category enabled in city, not blocked).
    * Demo listings are flagged isDemo so the UI can label them.
    */
-  async search(userId: string, p: SearchParams) {
+  explore(userId:string, q:Record<string,string>) {
+    if(q.category && !['CAR_POOL','TAXI','BUS','BIKE_POOL','OFFICE_COMMUTE'].includes(q.category))
+      throw new BadRequestException('Invalid ride category');
+    return this.inventory(userId, {
+      category:q.category, date:q.date, verifiedOnly:q.verifiedOnly==='true',
+      sort:q.sort==='price'||q.sort==='rating'?q.sort:'earliest',
+      limit:50,
+    });
+  }
+
+  search(userId: string, p: SearchParams) {
+    return this.inventory(userId,p,p);
+  }
+
+  private async inventory(userId:string,p:Partial<SearchParams>,route?:SearchParams) {
     // Recheck the current allowlist even for tokens issued before preview mode.
     if (process.env.MOVEON_HEALTH_ONLY === 'true') {
       const phone = normalizePhone(process.env.MOVEON_OTP_TEST_PHONE);
@@ -46,14 +60,14 @@ export class SearchService {
         : await this.pool.query('SELECT 1 FROM users WHERE id=$1 AND phone=$2', [userId, phone]);
       if (!allowed.rowCount) throw new UnauthorizedException('Search preview restricted');
     }
-    for (const k of ['fromLat', 'fromLng', 'toLat', 'toLng'] as const)
+    if(route) for (const k of ['fromLat', 'fromLng', 'toLat', 'toLng'] as const)
       if (!Number.isFinite(p[k])) throw new BadRequestException(`${k} is required`);
     const radius = Math.min(Math.max(p.radiusKm ?? 10, 1), 50);
     const seats = Math.min(Math.max(p.seats ?? 1, 1), 10);
-    const sort = SORT_SQL[p.sort ?? 'best'] ? (p.sort ?? 'best') : 'best';
+    const sort = Object.hasOwn(SORT_SQL,p.sort ?? 'best') ? (p.sort ?? 'best') : 'best';
     const limit = Math.min(Math.max(p.limit ?? 30, 1), 100);
 
-    const args: unknown[] = [p.fromLat, p.fromLng, p.toLat, p.toLng, userId];
+    const args: unknown[] = route ? [route.fromLat,route.fromLng,route.toLat,route.toLng,userId] : [null,null,null,null,userId];
     const where: string[] = [];
     if (p.category) { args.push(p.category); where.push(`category = $${args.length}::category`); }
     if (p.date) {
@@ -72,7 +86,7 @@ export class SearchService {
     if (Number.isFinite(p.maxPrice)) { args.push(p.maxPrice); where.push(`price_per_seat <= $${args.length}`); }
     if (Number.isFinite(p.minRating)) { args.push(p.minRating); where.push(`rating >= $${args.length}`); }
     if (p.verifiedOnly) where.push('verified = TRUE');
-    args.push(radius); const rIdx = args.length;
+    args.push(route ? radius : null); const rIdx = args.length;
     args.push(seats); const sIdx = args.length;
     args.push(limit); const lIdx = args.length;
 
@@ -105,7 +119,7 @@ export class SearchService {
       SELECT id, category, origin_name, dest_name, departs_at, total_seats, price_per_seat, available_seats, allows_full_vehicle,
              is_demo, rating, verified, round(pickup_km::numeric,1)::float8 AS pickup_km, round(drop_km::numeric,1)::float8 AS drop_km
         FROM enriched
-       WHERE pickup_km <= $${rIdx} AND drop_km <= $${rIdx} AND available_seats >= $${sIdx}
+       WHERE ($${rIdx}::float8 IS NULL OR (pickup_km <= $${rIdx} AND drop_km <= $${rIdx})) AND available_seats >= $${sIdx}
          ${where.length ? 'AND ' + where.join(' AND ') : ''}
        ORDER BY ${SORT_SQL[sort]}
        LIMIT $${lIdx}`;
@@ -113,7 +127,7 @@ export class SearchService {
     return rows.map((r) => ({
       listingId: r.id, category: r.category, origin: r.origin_name, destination: r.dest_name, departsAt: r.departs_at,
       pricePerSeat: Number(r.price_per_seat), totalSeats: r.total_seats, availableSeats: r.available_seats, allowsFullVehicle: r.allows_full_vehicle,
-      rating: r.rating, verified: r.verified, pickupDistanceKm: r.pickup_km, dropDistanceKm: r.drop_km, isDemo: r.is_demo,
+      rating: r.rating, verified: r.verified, pickupDistanceKm: route ? r.pickup_km : null, dropDistanceKm: route ? r.drop_km : null, isDemo: r.is_demo,
     }));
   }
 }

@@ -6,7 +6,7 @@ export type RootStackParamList = {
   Chat: { bookingId: string };
   Assistant: undefined;
   Tabs: { screen: 'Profile' | 'Publish' | 'Bookings' } | undefined;
-  Results: { from: Place; to: Place; passengers: number; category?: CategoryKey };
+  Results: { from: Place; to: Place; passengers: number; category?: CategoryKey; day?:string; sort?: 'earliest'|'price'|'rating'; verifiedOnly?:boolean };
   RideDetail: { ride: Ride; seats: number };
   BookingDetail: { bookingId: string; orderId?: string; payable?: number };
 };

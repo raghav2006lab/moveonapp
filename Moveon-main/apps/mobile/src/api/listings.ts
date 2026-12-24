@@ -15,8 +15,8 @@ export interface Ride {
   allowsFullVehicle: boolean;
   rating: number | null;
   verified: boolean;
-  pickupDistanceKm: number;
-  dropDistanceKm: number;
+  pickupDistanceKm: number | null;
+  dropDistanceKm: number | null;
   isDemo: boolean;
 }
 
