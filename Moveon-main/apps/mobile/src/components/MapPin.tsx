@@ -4,7 +4,7 @@ import React, { useState } from 'react';
 import {
   View,
   Text,
-  KeyboardAvoidingView,
+  KeyboardAvoidingView, ScrollView,
   Platform,
   Pressable,
   Modal,
@@ -50,24 +50,25 @@ export function MapPin({
     [busy, wait] = useState(false);
   const [source, load] = useState<{ html: string; baseUrl: string }>(),
     [error, fail] = useState(false);
+  const [alternatives,choices]=useState<string[]>([]);
   const [looking, lookup] = useState(false);
   const seq = React.useRef(0);
   function close() {
     seq.current++;
-    set(null);
+    choices([]);set(null);
     load(undefined);
     wait(false);
     lookup(false);
   }
   function select(p: Place) {
     const id = ++seq.current;
-    set(p);
+    choices([]);set(p);
     rename(p.name);
     lookup(!p.name);
     if (p.name) return;
-    api<{ address: string }>('/map/reverse', { method: 'POST', body: { lat: p.lat, lng: p.lng } })
+    api<{ address: string;alternatives?:string[] }>('/map/reverse', { method: 'POST', body: { lat: p.lat, lng: p.lng } })
       .then((r) => {
-        if (seq.current === id) rename(r.address);
+        if (seq.current === id){rename(r.address);choices([r.address,...(r.alternatives||[])].filter(Boolean));}
       })
       .catch(() => {})
       .finally(() => {
@@ -192,6 +193,13 @@ export function MapPin({
                   ? 'Finding address…'
                   : 'Drag or pinch to explore. Tap to place the pin or drag it. Confirm a public stop.'}
               </Text>
+              {alternatives.length>1 && <View>
+                <Text style={{color:t.sub}}>Nearby names · keeps your pin in place</Text>
+                <ScrollView horizontal keyboardShouldPersistTaps="handled" style={{maxHeight:48}}>
+                  {alternatives.map(option=><Pressable key={option} onPress={()=>rename(option)} style={{padding:12,marginRight:6,backgroundColor:option===name?t.soft:t.bg,borderRadius:18}}>
+                    <Text style={{color:t.primary}}>{option}</Text></Pressable>)}
+                </ScrollView>
+              </View>}
               <TextInput
                 value={name}
                 onChangeText={(v) => {

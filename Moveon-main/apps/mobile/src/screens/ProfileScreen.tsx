@@ -4,7 +4,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useAuth } from '../auth/AuthContext';
 import { useTheme, Preview, useAppearance, modes } from '../theme';
 import { Shortcut, Choice, Button } from '../components/Controls';
-import { PersonalInfo } from '../components/RideSetup';
+import { PersonalInfo, Vehicles } from '../components/RideSetup';
 import { TripOverview } from '../components/TripOverview';
 import { Community } from '../components/Community';
 import { api } from '../api/client';
@@ -55,6 +55,7 @@ export function ProfileScreen() {
     preview = useContext(Preview);
   const {status, signOut}=useAuth(); const configured=status==='signedIn';
   const { mode, change } = useAppearance();
+  const [vehicleKind,choose]=useState('CAR_POOL');
   const [section, toggle] = useState('');
   function group(title: string, icon: React.ComponentProps<typeof Shortcut>['icon'], content: React.ReactNode) {
     const sectionId = icon;
@@ -80,13 +81,23 @@ export function ProfileScreen() {
       <Text style={{ fontSize: 27, fontWeight: '800', color: t.text }}>Profile</Text>
       {configured ? (
         <>
-          <PersonalInfo ready={() => {}} />
-          <TripOverview />
+          <Text style={{color:t.sub}}>Manage your account and driver details below.</Text>
         </>
       ) : (
-        <Text style={{ color: t.sub }}>Browsing as a guest</Text>
+        <Text style={{ color: t.sub }}>Browsing as a guest. Personal details and vehicles are available after signing in to book or publish.</Text>
       )}
       <Text style={{ fontWeight: '800', color: t.text, fontSize: 20, marginTop: 10 }}>Settings</Text>
+      {configured && group('Personal details','user',<PersonalInfo ready={()=>{}}/>)}
+      {configured && group('Vehicles & documents','truck',<View style={{gap:10}}>
+        <Text style={{color:t.sub}}>Choose your vehicle category. Add the registration first, then complete the details, photos and licence.</Text>
+        {preview && <Text style={{color:t.sub}}>Test mode · Use sample photos only. The test driver has a simulated licence.</Text>}
+        <View style={{flexDirection:'row',flexWrap:'wrap',gap:6}}>
+          {Object.entries({CAR_POOL:'Private car',TAXI:'Taxi / Auto',BIKE_POOL:'Bike'}).map(([key,text])=>
+            <Choice key={key} text={text} on={vehicleKind===key} press={()=>choose(key)}/>)}
+        </View>
+        <Vehicles key={vehicleKind} cat={vehicleKind}/>
+      </View>)}
+      {configured && <TripOverview/>}
       {group(
         'Appearance · ' + mode,
         'sun',

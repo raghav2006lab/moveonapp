@@ -188,7 +188,7 @@ export function PublishScreen() {
               title={(cityId === c.id ? '✓ ' : '') + c.name + ', ' + c.state}
               onPress={() => {
                 city(c.id);
-                pick(CITIES.find((p) => p.name === c.name) ?? null);
+                if (!origin || CITIES.some(p=>p.name===origin.name)) pick(CITIES.find((p) => p.name === c.name) ?? null);
               }}
             />
           ))}
@@ -197,6 +197,9 @@ export function PublishScreen() {
             value={origin}
             onChange={(p) => {
               pick(p);
+              const area=p?.name.split(',').pop()?.trim();
+              const match=cities.find(c=>c.name===area);
+              if(match)city(match.id);
               if (p && CITIES.some((c) => c.name === p.name && c.lat === p.lat && c.lng === p.lng)) {
                 const service = cities.find((c) => c.name === p.name);
                 city(service?.id ?? '');

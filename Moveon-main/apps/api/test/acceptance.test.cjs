@@ -125,14 +125,23 @@ test('MoveOn role acceptance over HTTP', async (t) => {
     process.env.GOOGLE_WEB_CLIENT_ID='test-client';
     t.mock.method(require('google-auth-library').OAuth2Client.prototype,'verifyIdToken',async({audience,idToken})=>{
       if(audience!=='test-client'||idToken!=='valid')throw Error();
-      return {getPayload:()=>({sub:'example',email_verified:true})};
+      return {getPayload:()=>({sub:'example',email_verified:true,email:'Google@example.org',name:'Test Google'})};
     });
     await api(null,'auth/google',{idToken:'wrong'},401);
     assert.deepEqual(await api(null,'auth/google',{idToken:'valid'}),{phoneRequired:true});
     const phone='+919999123456';
     await api(null,'auth/otp/request',{phone});
     const r=await api(null,'auth/otp/verify',{phone,code:codes.get(phone),googleToken:'valid'});
+    accounts.google=r;
+    const profile=await api('google','profile');
+    assert.equal(profile.full_name,'Test Google');
+    assert.equal(profile.email,'google@example.org');
+    await sql("UPDATE users SET full_name='Saved name',email=null WHERE id=$1",[r.userId]);
     assert.equal((await api(null,'auth/google',{idToken:'valid'})).userId,r.userId);
+    const saved=await api('google','profile');
+    assert.equal(saved.full_name,'Saved name');
+    assert.equal(saved.email,'google@example.org');
+    delete accounts.google;
   });
   const roles = [
     'PASSENGER',
@@ -354,11 +363,15 @@ test('restricted two-phone preview from login to reservation', async (t) => {
   assert.match(await (await localFetch(url+'/map/leaflet.css')).text(),/leaflet-container/);
   t.mock.method(globalThis,'fetch',async url=>{
     if(url.includes('tiles/256/8/128/135?'))return new Response('tile',{headers:{'Content-Type':'image/png'}});
+    if(url.includes('tilequery/'))return Response.json({features:[{properties:{name:'Local park',tilequery:{distance:52}}}]});
     if(url.includes('geocode/v6/reverse'))return Response.json({features:[{properties:{full_address:'Test gate'}}]});
     assert.match(url,/static\/77,28,12\/512x512/);
     return new Response('tile');
   });
   assert.equal((await api(null,'map/reverse',{lat:28,lng:77})).address,'Test gate');
+  const garden=await api(null,'map/reverse',{lat:30.75961,lng:76.77074});
+  assert.match(garden.address,/University Rose Garden/);
+  assert.ok(garden.alternatives.includes('Test gate'));
   await api(null,'map/reverse',{lat:90,lng:77},400);
   assert.equal(await (await localFetch(url+'/map/tiles/8/128/135')).text(),'tile');
   assert.equal((await localFetch(url+'/map/tiles/8/300/135')).status,400);

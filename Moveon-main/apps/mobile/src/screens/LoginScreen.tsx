@@ -6,7 +6,7 @@ import {
   Pressable,
   ActivityIndicator,
   StyleSheet,
-  KeyboardAvoidingView,
+  KeyboardAvoidingView, ScrollView,
   Platform,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -21,6 +21,7 @@ export function LoginScreen() {
   const insets = useSafeAreaInsets();
   const { requestOtp, signIn, google, promptLogin } = useAuth();
   const [googleToken, link] = useState<string>();
+  const [account,setAccount]=useState('');
   async function startGoogle() {
     setBusy(true);
     setError(null);
@@ -37,7 +38,10 @@ export function LoginScreen() {
       if (r.type === 'cancelled') return;
       const token = r.data.idToken;
       if (!token) throw Error();
-      if (!(await google(token))) link(token);
+      if (!(await google(token))) {
+        setAccount([r.data.user.name,r.data.user.email].filter(Boolean).join(' · '));
+        link(token);
+      }
     } catch (e) {
       setError(e instanceof ApiError ? e.message : 'Google unavailable in this build. Continue by phone.');
     } finally {
@@ -93,7 +97,7 @@ export function LoginScreen() {
       behavior={Platform.OS === 'ios' ? 'padding' : undefined}
       style={{ flex: 1, backgroundColor: t.bg }}
     >
-      <View style={{ flex: 1, paddingTop: insets.top + 14, paddingHorizontal: 24, gap: 16 }}>
+      <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingBottom:32,paddingTop: insets.top + 14, paddingHorizontal: 24, gap: 16 }}>
         <Pressable disabled={busy} onPress={() => promptLogin(false)} style={{ paddingVertical: 12 }}>
           <Text style={{ color: t.primary }}>← Keep browsing</Text>
         </Pressable>
@@ -115,7 +119,8 @@ export function LoginScreen() {
               <Text style={{ fontWeight: '700', color: t.text }}>Continue with Google</Text>
             </Pressable>
           ) : (
-            <Pressable onPress={() => link(undefined)}>
+            <Pressable disabled={busy} onPress={() => link(undefined)}>
+              <Text style={{color:t.text,fontSize:16,marginBottom:6}}>{account}</Text>
               <Text style={{ color: t.primary }}>Google verified · Change account</Text>
             </Pressable>
           ))}
@@ -123,7 +128,7 @@ export function LoginScreen() {
         <Text style={{ color: t.sub, fontSize: 16 }}>
           {step === 'phone'
             ? googleToken
-              ? 'Verify your phone to link it to Google for future sign-ins.'
+              ? 'One last step. Verify your phone once for rides. Google fills missing profile details.'
               : 'Sign up or sign in with your mobile number.'
             : `Enter the 6-digit code sent to ${phone}.`}
         </Text>
@@ -207,7 +212,7 @@ export function LoginScreen() {
             </Pressable>
           </View>
         ) : null}
-      </View>
+      </ScrollView>
     </KeyboardAvoidingView>
   );
 }

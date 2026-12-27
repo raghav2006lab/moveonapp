@@ -46,7 +46,10 @@ export const cityPlaceProvider: PlaceProvider = {
     if (!q) return [];
     const starts = CITIES.filter((c) => c.name.toLowerCase().startsWith(q));
     const inside = CITIES.filter((c) => !c.name.toLowerCase().startsWith(q) && c.name.toLowerCase().includes(q));
-    return [...starts, ...inside];
+    // OpenStreetMap contributors, way 129800534
+    const garden={name:'University Rose Garden, Panjab University, Chandigarh',lat:30.75961,lng:76.77074};
+    const matches=q.length>=3 && q.split(/\s+/).every(word=>('pu '+garden.name.toLowerCase()).includes(word));
+    return [...starts,...(matches?[garden]:[]),...inside];
   },
 };
 

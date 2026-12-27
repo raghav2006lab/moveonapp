@@ -112,24 +112,40 @@ export class AuthService {
   }
 
   private readonly verifier = new OAuth2Client();
-  private async subject(idToken: string) {
+  private async identity(idToken: string) {
     const audience = process.env.GOOGLE_WEB_CLIENT_ID;
     if (!audience) throw new ServiceUnavailableException('Google sign-in is not configured');
     try {
       if (typeof idToken !== 'string' || !idToken || idToken.length > 8192) throw Error();
       const ticket = await this.verifier.verifyIdToken({ idToken, audience });
       const p = ticket.getPayload();
-      if (!p?.sub || !p.email_verified) throw Error();
-      return p.sub;
+      if (!p?.sub || !p.email_verified || !p.email) throw Error();
+      return {sub:p.sub,email:p.email.trim().toLowerCase(),name:p.name?.trim().slice(0,80)||null};
     } catch {
       throw new UnauthorizedException('Sign in with Google again');
     }
   }
+  // Only fill blanks. An email match never grants access to another phone account.
+  private async fillProfile(id:string, profile:{sub:string;name:string|null;email:string}) {
+    try {
+      await this.pool.query(`UPDATE users SET
+        full_name=CASE WHEN length(trim(coalesce(full_name,'')))<2 THEN $3 ELSE full_name END,
+        email=coalesce(nullif(trim(email),''),$4)
+        WHERE id=$1 AND google_sub=$2 AND
+        (length(trim(coalesce(full_name,'')))<2 OR coalesce(trim(email),'')='')`,
+        [id,profile.sub,profile.name,profile.email]);
+    } catch(e:any) {
+      if(e.code!=='23505')throw e;
+      await this.pool.query("UPDATE users SET full_name=$3 WHERE id=$1 AND google_sub=$2 AND length(trim(coalesce(full_name,'')))<2",[id,profile.sub,profile.name]);
+    }
+  }
   async google(idToken: string) {
-    const sub = await this.subject(idToken);
+    const profile=await this.identity(idToken);
+    const {sub}=profile;
     const { rows } = await this.pool.query('SELECT id,phone FROM users WHERE google_sub=$1', [sub]);
     if (!rows.length) return { phoneRequired: true };
     this.checkPreview(rows[0].phone);
+    await this.fillProfile(rows[0].id,profile);
     return this.session(rows[0].id);
   }
   async verifyOtp(phoneRaw: string, code: string, googleToken?: string) {
@@ -163,7 +179,7 @@ export class AuthService {
     const b = Buffer.from(hash(phone, code));
     if (!(a.length === b.length && timingSafeEqual(a, b))) throw new UnauthorizedException('Incorrect code');
 
-    const subject = googleToken === undefined ? undefined : await this.subject(googleToken);
+    const subject = googleToken === undefined ? undefined : await this.identity(googleToken);
     // One-time use, even if two correct submissions arrive together; also retire any older live codes.
     const used = await this.pool.query(
       `UPDATE otp_codes SET consumed=TRUE WHERE id=$1 AND consumed=FALSE RETURNING id`,
@@ -190,9 +206,10 @@ export class AuthService {
       try {
         const linked = await this.pool.query(
           'UPDATE users SET google_sub=$1 WHERE id=$2 AND (google_sub IS NULL OR google_sub=$1)',
-          [subject, userId],
+          [subject.sub, userId],
         );
         if (!linked.rowCount) throw conflict;
+        await this.fillProfile(userId,subject);
       } catch (e: any) {
         if (e.code === '23505') throw conflict;
         throw e;

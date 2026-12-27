@@ -1,3 +1,4 @@
+import {placeProvider} from '../src/places';
 import { describe, it, expect } from 'vitest';
 import { interpret, missing, selection, type Draft } from '../src/assistant/trip';
 import { modes, train, examples } from '../src/assistant/transport';
@@ -236,4 +237,9 @@ it('accepts equivalent native and pointer taps, including zero offsets',()=>{
 it('rejects missing, nonfinite and out-of-bounds map taps',()=>{
  for(const e of [{},{locationX:NaN,locationY:12},{offsetX:21,offsetY:450},{offsetX:5,offsetY:-1}])
    expect(pinForTap({lat:22,lng:79},5,320,e)).toBeNull();
+});
+
+it('finds University Rose Garden as a landmark without replacing the city',async()=>{
+ expect((await placeProvider.search('pu rose garden'))[0]).toMatchObject({lat:30.75961,lng:76.77074});
+ expect((await placeProvider.search('chandigarh'))[0].name).toBe('Chandigarh');
 });

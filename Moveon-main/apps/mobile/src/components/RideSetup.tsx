@@ -165,8 +165,8 @@ export function Vehicles({
   selected,
 }: {
   cat: string;
-  select: (id: string, capacity: number) => void;
-  selected: string;
+  select?: (id: string, capacity: number) => void;
+  selected?: string;
 }) {
   const t = useTheme();
   const [cars, list] = useState<Car[]>([]);
@@ -281,7 +281,7 @@ export function Vehicles({
                 />
               </>
             )}
-            {c.status === 'VERIFIED' && c.photo && c.make && c.portrait && c.licence === 'VERIFIED' && (
+            {select && c.status === 'VERIFIED' && c.photo && c.make && c.portrait && c.licence === 'VERIFIED' && (
               <Button
                 title={selected === c.id ? '✓ Selected' : 'Use this vehicle'}
                 onPress={() => select(c.id, c.seats - 1)}

@@ -78,14 +78,32 @@ export class MapController {
   async reverse(@Body() b: { lat: number; lng: number }) {
     if (!b || ![b.lat, b.lng].every(Number.isFinite) || Math.abs(b.lat) > 85.05 || Math.abs(b.lng) > 180)
       throw new BadRequestException('Invalid pin');
+    // Preserve the exact pin. Nearby features are labels, never replacement coordinates.
+    const landmarks=mapbox('v4/mapbox.mapbox-streets-v8/tilequery/'+b.lng+','+b.lat+
+      '.json?layers=poi_label,landuse,building&radius=110&limit=20&')
+      .then(async r=>{
+        const data=await r.json() as {features?:Array<{properties:{name?:string;name_en?:string;tilequery?:{distance:number}}}>};
+        return (data.features??[]).flatMap(({properties:p})=>{
+          const name=(p.name_en||p.name)?.trim();
+          const distance=p.tilequery?.distance;
+          return name&&typeof distance==='number'&&distance<=110?[{name:name.slice(0,80),distance}]:[];
+        });
+      }).catch(()=>[]);
     const r = await mapbox(
       'search/geocode/v6/reverse?latitude=' + b.lat + '&longitude=' + b.lng + '&language=en&',
-    );
-    const data = (await r.json()) as {
-      features?: { properties: { full_address?: string; name?: string } }[];
-    };
+    ).catch(()=>null);
+    const data = r ? await r.json() as {features?: { properties: { full_address?: string; name?: string } }[]} : {};
     const f = data.features?.[0]?.properties;
-    return { address: (f?.full_address || f?.name || '').slice(0, 80) };
+    const street=(f?.full_address||f?.name||'').slice(0,80);
+    const places:Array<{name:string;distance:number}>=await landmarks;
+    // OpenStreetMap contributors, University Rose Garden, way 129800534 (ODbL).
+    const metres=Math.hypot((b.lat-30.75961)*111195,(b.lng-76.77074)*95500);
+    if(metres<=110)places.push({name:'University Rose Garden, Panjab University, Chandigarh',distance:metres});
+    places.sort((x,y)=>x.distance-y.distance);
+    const near=places[0];
+    const address=near&&near.distance<=30?near.name:street;
+    const alternatives=Array.from(new Set([...places.map(p=>p.name),street])).filter(s=>s&&s!==address).slice(0,4);
+    return {address,alternatives};
   }
   @UseGuards(JwtAuthGuard)
   @Post()

@@ -3,7 +3,7 @@ import { queryFor, shortlist } from '../assistant/search';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
-  AppState,
+  AppState, Linking,
   KeyboardAvoidingView,
   Platform,
   Pressable,
@@ -63,6 +63,9 @@ export function AssistantScreen({ navigation }: NativeStackScreenProps<RootStack
   const [guide, setGuide] = useState<ReturnType<typeof guidance>>();
   const [last, setLast] = useState('');
   const [hindi, setHindi] = useState(false);
+  const input=useRef<TextInput>(null);
+  const [voiceError,voiceFail]=useState('');
+  const [offline,setOffline]=useState(false);
   const [listening, setListening] = useState(false);
   const [read, setRead] = useState(false);
   const [results, setResults] = useState<Ride[]>();
@@ -128,7 +131,12 @@ export function AssistantScreen({ navigation }: NativeStackScreenProps<RootStack
     setListening(false);
   });
   useSpeechRecognitionEvent('error', (e) => {
-    if (recording.current && e.error !== 'aborted') setNotice('Voice unavailable. Try typing or tap an answer.');
+    if (recording.current && e.error !== 'aborted') {
+      voiceFail(e.error==='no-speech'||e.error==='speech-timeout'?'No words detected. Try again closer to the microphone.':
+        e.error==='not-allowed'?'Enable microphone and speech permissions in Settings.':
+        offline?'Offline recognition failed. Switch off Offline only or install the language pack.':
+        'Speech service failed. Check the language and connection, or use your keyboard microphone.');
+    }
     recording.current = false;
     setListening(false);
   });
@@ -138,21 +146,21 @@ export function AssistantScreen({ navigation }: NativeStackScreenProps<RootStack
       return;
     }
     try {
+      voiceFail('');
       setNotice('');
       await Speech.stop();
       const permission = await mic.requestPermissionsAsync();
       if (!active.current || AppState.currentState === 'background') return;
-      if (!permission.granted || !mic.isRecognitionAvailable() || !mic.supportsOnDeviceRecognition()) {
-        setNotice('Voice unavailable. You can type or tap an answer.');
-        return;
-      }
+      if(!permission.granted)return voiceFail('Allow microphone and speech access in phone settings.');
+      if(!mic.isRecognitionAvailable())return voiceFail('Enable a speech recognition service or use your keyboard microphone.');
+      if(offline&&!mic.supportsOnDeviceRecognition())return voiceFail('Switch off Offline only to use the phone speech service.');
       recording.current = true;
       setListening(true);
-      mic.start({ requiresOnDeviceRecognition: true, lang: locale, interimResults: true, continuous: false });
+      mic.start({ requiresOnDeviceRecognition: offline, lang: locale, interimResults: true, continuous: false });
     } catch {
       recording.current = false;
       setListening(false);
-      setNotice('Microphone unavailable. Please type your reply.');
+      voiceFail('Microphone unavailable. Try the microphone on your keyboard.');
     }
   }
 
@@ -454,14 +462,21 @@ export function AssistantScreen({ navigation }: NativeStackScreenProps<RootStack
           gap: 8,
         }}
       >
+        {!listening && <View style={{flexDirection:'row',flexWrap:'wrap',gap:6}}>
+          {chip(offline?'Offline only ✓':'Offline only',()=>{setOffline(!offline);voiceFail('')},offline)}
+          {chip('Keyboard',()=>input.current?.focus())}
+          {!!voiceError && chip('Settings',()=>void Linking.openSettings())}
+        </View>}
+        {!!voiceError && <Text accessibilityRole="alert" style={{color:t.danger}}>{voiceError}</Text>}
         <Text style={{ fontSize: 12, color: t.sub }}>
           {listening
             ? 'Listening… Tap Stop, check the words, then send.'
-            : 'Voice requires offline speech support. Check your words before sending.'}
+            : offline?'On-device speech only':'Speak uses your phone’s speech service. Audio may be processed online.'}
         </Text>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
           {chip(listening ? 'Stop' : 'Speak', () => void listen(), listening)}
           <TextInput
+            ref={input}
             accessibilityLabel="Trip details"
             value={text}
             onChangeText={setText}
