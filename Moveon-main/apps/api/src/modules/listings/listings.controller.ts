@@ -33,6 +33,8 @@ export class ListingsController {
 export class SearchController {
   constructor(private search: SearchService) {}
 
+  @Get('ride-summary')
+  one(@CurrentUser() u:JwtPayload,@Query('id') id:string){return this.search.one(u.sub,id);}
   @Get('explore')
   explore(@CurrentUser() u: JwtPayload, @Query() q: Record<string,string>) {
     return this.search.explore(u.sub, q);
@@ -40,12 +42,25 @@ export class SearchController {
 
   @Get('search')
   find(@CurrentUser() u: JwtPayload, @Query() q: Record<string, string>) {
-    const params: SearchParams = {
+    const params=searchParams(q);
+    return this.search.search(u.sub, params);
+  }
+}
+
+@Controller('browse')
+export class BrowseController {
+  constructor(private search:SearchService,private listings:ListingsService){}
+  @Get('listings/options') options(){return this.listings.options(null);}
+  @Get('explore') explore(@Query() q:Record<string,string>){return this.search.explore(null,q);}
+  @Get('search') find(@Query() q:Record<string,string>){
+    return this.search.search(null,searchParams(q));
+  }
+}
+function searchParams(q:Record<string,string>):SearchParams {
+  return {
       category: q.category, fromLat: Number(q.fromLat), fromLng: Number(q.fromLng), toLat: Number(q.toLat), toLng: Number(q.toLng),
       startMinute: num(q.startMinute), endMinute: num(q.endMinute),
       radiusKm: num(q.radiusKm), date: q.date, seats: num(q.seats), sort: q.sort as any,
       maxPrice: num(q.maxPrice), minRating: num(q.minRating), verifiedOnly: q.verifiedOnly === 'true', limit: num(q.limit),
     };
-    return this.search.search(u.sub, params);
-  }
 }

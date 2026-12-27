@@ -1,23 +1,24 @@
 import Feather from '@expo/vector-icons/Feather';
 import { Button } from '../components/Controls';
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
 import {
   View,
   Text,
-  Image,
+  KeyboardAvoidingView,
+  Platform,
   Pressable,
   Modal,
-  ScrollView,
   Alert,
   Linking,
   TextInput,
-  ActivityIndicator,
 } from 'react-native';
 import * as Location from 'expo-location';
 import { api } from '../api/client';
 import { useTheme } from '../theme';
 import { Place } from '../places';
-import { pinForTap } from '../mapPoint';
+import { WebView } from 'react-native-webview';
+import { API_URL } from '../config';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 export async function allowLocation() {
   const p = await Location.requestForegroundPermissionsAsync();
@@ -42,214 +43,201 @@ export function MapPin({
   label: string;
 }) {
   const t = useTheme();
-  const [point, set] = useState<Place | null>(null);
-  const [zoom, z] = useState(12);
-  const [image, show] = useState('');
-  const [name, rename] = useState('');
-  const [retry, bump] = useState(0);
-  const [width, size] = useState(1);
-  const [busy, wait] = useState(false);
-  function open(p: Place, level: number) {
-    if (!Number.isFinite(p.lat) || !Number.isFinite(p.lng) || Math.abs(p.lat) > 85 || Math.abs(p.lng) > 180) {
-      Alert.alert('Location unavailable', 'Choose a point on the map or search by city.');
-      return;
-    }
-    show('');
+  const inset = useSafeAreaInsets();
+  const [version, bump] = useState(0);
+  const [point, set] = useState<Place | null>(null),
+    [name, rename] = useState(''),
+    [busy, wait] = useState(false);
+  const [source, load] = useState<{ html: string; baseUrl: string }>(),
+    [error, fail] = useState(false);
+  const [looking, lookup] = useState(false);
+  const seq = React.useRef(0);
+  function close() {
+    seq.current++;
+    set(null);
+    load(undefined);
+    wait(false);
+    lookup(false);
+  }
+  function select(p: Place) {
+    const id = ++seq.current;
     set(p);
     rename(p.name);
-    z(level);
+    lookup(!p.name);
+    if (p.name) return;
+    api<{ address: string }>('/map/reverse', { method: 'POST', body: { lat: p.lat, lng: p.lng } })
+      .then((r) => {
+        if (seq.current === id) rename(r.address);
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (seq.current === id) lookup(false);
+      });
+  }
+  function open(p: Place, zoom: number) {
+    fail(false);
+    bump((v) => v + 1);
+    load({ html: mapHtml(p.lat, p.lng, zoom), baseUrl: API_URL + '/map/' });
+    if (zoom > 4) select(p);
+    else {
+      set(p);
+      rename('');
+    }
   }
   async function gps() {
-    let timer: ReturnType<typeof setTimeout> | undefined;
     wait(true);
+    const id = ++seq.current;
+    lookup(false);
+    let timer: ReturnType<typeof setTimeout> | undefined;
     try {
       if (!(await allowLocation())) return;
       const { coords } = await Promise.race([
         Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.High }),
-        new Promise<never>((_, reject) => {
-          timer = setTimeout(() => reject(Error('GPS timeout')), 15000);
+        new Promise<never>((_, rej) => {
+          timer = setTimeout(() => rej(Error()), 15000);
         }),
       ]);
-      const point = { lat: coords.latitude, lng: coords.longitude, name: '' };
-      open(point, 16);
+      if (id === seq.current) open({ lat: coords.latitude, lng: coords.longitude, name: '' }, 17);
     } catch {
-      Alert.alert('GPS unavailable', 'Try again outdoors or pick a point manually.');
+      if (id === seq.current) Alert.alert('GPS unavailable', 'Choose a point manually or retry outdoors.');
     } finally {
       clearTimeout(timer);
       wait(false);
     }
   }
-  useEffect(() => {
-    if (!point) return;
-    let live = true;
-    const timer = setTimeout(() => {
-      api<{ image: string }>('/map', { method: 'POST', body: { lat: point.lat, lng: point.lng, zoom } })
-        .then((r) => {
-          if (live) show(r.image);
-        })
-        .catch(() => {
-          if (live) show('error');
-        });
-    }, 250);
-    return () => {
-      live = false;
-      clearTimeout(timer);
-    };
-  }, [point, zoom, retry]);
+  const locate = (
+    <Pressable
+      accessibilityRole="button"
+      disabled={busy}
+      onPress={gps}
+      style={{ paddingVertical: 14, flexDirection: 'row', gap: 6 }}
+    >
+      <Feather name="crosshair" size={17} color={t.primary} />
+      <Text style={{ color: t.primary, fontWeight: '600' }}>
+        {busy ? 'Locating…' : 'Use current location'}
+      </Text>
+    </Pressable>
+  );
   return (
-    <View>
-      <View
-        style={{
-          flexDirection: 'row',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          flexWrap: 'wrap',
-        }}
+    <View style={{ flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between' }}>
+      <Pressable
+        disabled={busy}
+        accessibilityRole="button"
+        onPress={() => open(value ?? { lat: 22.5, lng: 79, name: '' }, value ? 15 : 4)}
+        style={{ paddingVertical: 14 }}
       >
-        <Pressable
-          disabled={busy}
-          accessibilityRole="button"
-          accessibilityLabel={'Pick ' + label + ' on map'}
-          onPress={() => open(value ?? { lat: 22.5, lng: 79, name: '' }, value ? 13 : 3)}
-          style={{ minHeight: 44, alignItems: 'center', flexDirection: 'row', gap: 6 }}
-        >
-          <Feather name="map" size={16} color={t.primary} />
-          <Text style={{ color: t.primary, fontWeight: '600' }}>Pick on map</Text>
-        </Pressable>
-        {label.startsWith('Pickup') && (
-          <Pressable
-            accessibilityRole="button"
-            disabled={busy}
-            onPress={gps}
-            style={{ minHeight: 44, alignItems: 'center', flexDirection: 'row', gap: 6 }}
+        <Text style={{ color: t.primary, fontWeight: '600' }}>Pick on map</Text>
+      </Pressable>
+      {locate}
+      <Modal visible={!!point} onRequestClose={close} animationType="slide">
+        {point && source && (
+          <KeyboardAvoidingView
+            behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+            style={{
+              flex: 1,
+              backgroundColor: t.surface,
+              paddingTop: inset.top + 6,
+              paddingBottom: inset.bottom + 10,
+            }}
           >
-            <Feather name="crosshair" size={16} color={t.primary} />
-            <Text style={{ color: t.primary, fontWeight: '600' }}>
-              {busy ? 'Locating…' : 'Use my location'}
-            </Text>
-          </Pressable>
-        )}
-      </View>
-      <Modal
-        visible={!!point}
-        presentationStyle="pageSheet"
-        animationType="slide"
-        onRequestClose={() => set(null)}
-      >
-        {point && (
-          <ScrollView
-            keyboardShouldPersistTaps="handled"
-            style={{ backgroundColor: t.surface }}
-            contentContainerStyle={{ padding: 20, paddingVertical: 48, gap: 10 }}
-          >
-            <Text style={{ color: t.text, fontSize: 21, fontWeight: '700' }}>{label}</Text>
-            <Text style={{ color: t.sub }}>
-              Tap the map to move the pin. Zoom in for a precise meeting point.
-            </Text>
-            <Pressable
-              accessibilityLabel="Move map pin"
-              disabled={!image || image === 'error' || width <= 1}
-              onLayout={(e) => size(e.nativeEvent.layout.width)}
+            <View
               style={{
-                aspectRatio: 1,
-                width: '100%',
-                backgroundColor: '#d9efff',
-                justifyContent: 'center',
+                flexDirection: 'row',
                 alignItems: 'center',
-                overflow: 'hidden',
-                borderRadius: 0,
-              }}
-              onPress={({ nativeEvent }) => {
-                const next = pinForTap(point, zoom, width, nativeEvent);
-                if (!next) return Alert.alert('Tap inside the map to choose a stop.');
-                open({ ...next, name: '' }, zoom);
+                justifyContent: 'space-between',
+                paddingHorizontal: 16,
               }}
             >
-              {image === 'error' ? (
-                <Text>Map unavailable</Text>
-              ) : image ? (
-                <>
-                  <Image
-                    source={{ uri: image }}
-                    onError={() => show('error')}
-                    style={{ width: '100%', height: '100%' }}
-                  />
-                  <View
-                    pointerEvents="none"
-                    style={{
-                      position: 'absolute',
-                      backgroundColor: '#e11d48',
-                      width: 18,
-                      height: 18,
-                      borderRadius: 9,
-                      borderWidth: 3,
-                      borderColor: 'white',
-                    }}
-                  />
-                </>
-              ) : (
-                <ActivityIndicator />
+              <Text style={{ fontSize: 20, fontWeight: '700', color: t.text }}>{label}</Text>
+              <Pressable onPress={close} style={{ padding: 14 }}>
+                <Text style={{ color: t.primary }}>Cancel</Text>
+              </Pressable>
+            </View>
+            <WebView
+              key={version}
+              source={source}
+              style={{ flex: 1 }}
+              scrollEnabled={false}
+              originWhitelist={['*']}
+              onShouldStartLoadWithRequest={(r) => r.url === 'about:blank' || r.url === source.baseUrl}
+              onError={() => fail(true)}
+              onMessage={(e) => {
+                try {
+                  const p = JSON.parse(e.nativeEvent.data);
+                  if (p.error) return fail(true);
+                  if (
+                    Number.isFinite(p.lat) &&
+                    Number.isFinite(p.lng) &&
+                    Math.abs(p.lat) <= 85.05 &&
+                    Math.abs(p.lng) <= 180
+                  )
+                    select({ ...p, name: '' });
+                } catch {
+                  fail(true);
+                }
+              }}
+            />
+            <View style={{ paddingHorizontal: 16, gap: 6 }}>
+              {error && (
+                <Button
+                  title="Map unavailable · Retry"
+                  onPress={() => {
+                    open({ ...point, name }, 15);
+                  }}
+                />
               )}
-            </Pressable>
-            {image === 'error' && (
-              <Button
-                title="Retry map"
-                onPress={() => {
-                  show('');
-                  bump((v) => v + 1);
+              {locate}
+              <Text style={{ color: t.sub }}>
+                {looking
+                  ? 'Finding address…'
+                  : 'Drag or pinch to explore. Tap to place the pin or drag it. Confirm a public stop.'}
+              </Text>
+              <TextInput
+                value={name}
+                onChangeText={(v) => {
+                  seq.current++;
+                  lookup(false);
+                  rename(v);
                 }}
-              />
-            )}
-            <View style={{ flexDirection: 'row', justifyContent: 'space-around', alignItems: 'center' }}>
-              <Button
-                title="− Zoom out"
-                disabled={zoom <= 3}
-                onPress={() => {
-                  show('');
-                  z(zoom - 1);
+                style={{
+                  borderColor: t.border,
+                  borderWidth: 1,
+                  borderRadius: 12,
+                  padding: 12,
+                  color: t.text,
                 }}
+                maxLength={80}
+                placeholderTextColor={t.sub}
+                placeholder="Enter the stop if no address is found"
               />
               <Button
-                title="+ Zoom in"
-                disabled={zoom >= 18}
+                title="Confirm location"
+                disabled={!name.trim() || busy || looking}
                 onPress={() => {
-                  show('');
-                  z(zoom + 1);
+                  onChange({ ...point, name: name.trim() });
+                  close();
                 }}
               />
             </View>
-            <Text style={{ color: t.sub }}>
-              {point.lat.toFixed(5)}, {point.lng.toFixed(5)}
-            </Text>
-            <TextInput
-              style={{ color: t.text, borderColor: t.border, borderWidth: 1, borderRadius: 12, padding: 14 }}
-              placeholderTextColor={t.sub}
-              value={name}
-              onChangeText={rename}
-              maxLength={80}
-              placeholder="Name this stop, e.g. Gate 2"
-            />
-            <Text style={{ color: t.sub }}>
-              Enter a public meeting point to confirm. The name appears on the ride.
-            </Text>
-            <Button
-              title="Confirm location"
-              disabled={
-                !name.trim() ||
-                !image ||
-                image === 'error' ||
-                !Number.isFinite(point.lat) ||
-                !Number.isFinite(point.lng)
-              }
-              onPress={() => {
-                onChange({ ...point, name: name.trim() });
-                set(null);
-              }}
-            />
-            <Button title="Cancel" onPress={() => set(null)} />
-          </ScrollView>
+          </KeyboardAvoidingView>
         )}
       </Modal>
     </View>
   );
+}
+
+function mapHtml(lat: number, lng: number, zoom: number) {
+  return `<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+ <link rel="stylesheet" href="leaflet.css"><style>html,body,#map{margin:0;height:100%}.pin{background:#e11d48;border:3px solid white;border-radius:50%;box-shadow:0 1px 6px #333}</style>
+ <div id="map"></div><script>function send(p){window.ReactNativeWebView.postMessage(JSON.stringify(p))}</script>
+ <script src="leaflet.js" onerror="send({error:true})"></script><script>
+ const start=[${lat},${lng}];
+ const map=L.map('map',{minZoom:2,maxZoom:19,worldCopyJump:true}).setView(start,${zoom});
+ L.tileLayer('tiles/{z}/{x}/{y}',{maxZoom:19,attribution:'© Mapbox © OpenStreetMap'}).on('tileerror',()=>send({error:true})).addTo(map);
+ const marker=L.marker(start,{draggable:true,icon:L.divIcon({className:'pin',iconSize:[18,18],iconAnchor:[12,12]})});
+ if(${zoom}>4)marker.addTo(map);
+ function place(p){marker.setLatLng(p).addTo(map);send(p.wrap());map.panTo(p)}
+ marker.on('dragend',()=>place(marker.getLatLng()));
+ map.on('click',e=>place(e.latlng));
+ </script>`;
 }

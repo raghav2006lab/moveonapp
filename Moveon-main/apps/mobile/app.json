@@ -6,7 +6,7 @@
     "orientation": "portrait",
     "plugins": [
       "expo-notifications",
-      ["expo-image-picker", {"photosPermission":"Choose a vehicle photo for private review.","microphonePermission":false,"cameraPermission":false}],
+      ["expo-image-picker", {"photosPermission":"Choose driver, licence and vehicle photos for private review.","microphonePermission":false,"cameraPermission":false}],
       [
         "expo-location",
         {
@@ -31,7 +31,7 @@
     ],
     "userInterfaceStyle": "automatic",
     "splash": {
-      "backgroundColor": "#10172B"
+      "backgroundColor": "#F4F9FF"
     },
     "ios": {
       "supportsTablet": true,

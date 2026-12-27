@@ -59,6 +59,8 @@ require('node:test')('migrated database: settings, booking, driver tools and com
   const listings = new (load('listings/listings.service').ListingsService)(pool, fees);
   await db.query("UPDATE users SET full_name='Test user', email=id::text||'@example.org'");
   await db.query("INSERT INTO documents(user_id,vehicle_id,doc_type,storage_key) SELECT owner_id,id,'VEHICLE_PHOTO',id::text FROM vehicles WHERE id=$1",[vehicleId]);
+  await db.query("UPDATE vehicles SET make='Test',model='A',colour='Black',body_style='Sedan' WHERE id=$1",[vehicleId]);
+  await db.query("INSERT INTO documents(user_id,doc_type,storage_key,status,expires_on) VALUES ($1,'DRIVER_PHOTO','driver','PENDING',null),($1,'LICENCE','licence','VERIFIED',CURRENT_DATE+60)",[driver]);
   const { listingId } = await listings.publish(driver, {
     locationAllowed:true,
     category: 'CAR_POOL',
@@ -216,6 +218,7 @@ require('node:test')('migrated database: settings, booking, driver tools and com
   ).rows[0];
   await save('cities', { id: cities[0].id, category: 'TAXI', enabled: true });
   await db.query("INSERT INTO documents(user_id,vehicle_id,doc_type,storage_key) SELECT owner_id,id,'VEHICLE_PHOTO',id::text FROM vehicles WHERE id=$1",[taxi.id]);
+  await db.query("UPDATE vehicles SET make='Test',model='B',colour='White',body_style='Sedan' WHERE id=$1",[taxi.id]);
   const ride = await listings.publish(driver, {
     locationAllowed:true,
     category: 'TAXI',

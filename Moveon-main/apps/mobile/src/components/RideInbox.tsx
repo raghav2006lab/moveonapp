@@ -1,3 +1,4 @@
+import {useAuth} from '../auth/AuthContext';
 import { useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import type { RootStackParamList } from '../navigation/types';
@@ -11,8 +12,10 @@ type Thread = { id:string; bookingId:string; kind:string; otherName:string; last
 export const RideInbox = createContext<Thread[]>([]);
 
 export function InboxProvider({children}:React.PropsWithChildren) {
+  const {status}=useAuth(); const guest=status!=='signedIn';
   const [threads,setThreads]=useState<Thread[]>([]);
   useEffect(()=>{
+    if(guest)return;
     let active=true, running=false;
     let timer:ReturnType<typeof setTimeout>;
     async function refresh(){
@@ -31,7 +34,7 @@ export function InboxProvider({children}:React.PropsWithChildren) {
     const sub=AppState.addEventListener('change',()=>void refresh());
     void refresh();
     return ()=>{ active=false; clearTimeout(timer); sub.remove(); };
-  },[]);
+  },[guest]);
   return <RideInbox.Provider value={threads}>{children}</RideInbox.Provider>;
 }
 

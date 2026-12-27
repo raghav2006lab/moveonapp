@@ -57,14 +57,14 @@ export const modes = ['System', 'Light', 'Dark'] as const;
 type Mode = (typeof modes)[number];
 const Ctx = createContext<Theme>(light);
 const Appearance = createContext<{ mode: Mode; change: (v: Mode) => void }>({
-  mode: 'System',
+  mode: 'Light',
   change: () => {},
 });
 export const useAppearance = () => useContext(Appearance);
 export const useTheme = () => useContext(Ctx);
 export const Preview = createContext(false);
 export function ThemeProvider({ scheme, children }: { scheme: 'light' | 'dark'; children: React.ReactNode }) {
-  const [mode, set] = useState<Mode>('System');
+  const [mode, set] = useState<Mode>('Light');
   const touched = React.useRef(false);
   useEffect(() => {
     let live = true;

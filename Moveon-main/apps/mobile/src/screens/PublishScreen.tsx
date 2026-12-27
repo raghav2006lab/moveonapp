@@ -1,3 +1,4 @@
+import {useAuth} from '../auth/AuthContext';
 import {Button} from '../components/Controls';
 import { useTripsTab } from '../components/TripOverview';
 import { useFocusEffect } from '@react-navigation/native';
@@ -20,6 +21,7 @@ import { previewPlatformFee, inr } from '@moveon/shared';
 const publishable: Exclude<CategoryKey, 'BUS'>[] = ['CAR_POOL', 'TAXI', 'BIKE_POOL', 'OFFICE_COMMUTE'];
 
 export function PublishScreen() {
+  const {status,promptLogin}=useAuth(); const guest=status!=='signedIn';
   const t = useTheme();
   const insets = useSafeAreaInsets();
   const [cat, setCat] = useState<Exclude<CategoryKey, 'BUS'>>('CAR_POOL');
@@ -49,7 +51,7 @@ export function PublishScreen() {
   useFocusEffect(
     React.useCallback(() => {
       if (API_CONFIGURED) void load();
-    }, []),
+    }, [guest]),
   );
 
   const cities = options?.cities.filter((c) => c.category === cat) ?? [];
@@ -121,7 +123,7 @@ export function PublishScreen() {
     >
       <Text style={{ color: t.text, fontSize: 24, fontWeight: '800' }}>Publish a ride</Text>
 
-      {API_CONFIGURED && (
+      {API_CONFIGURED && !guest && (
         <Pressable
           onPress={() => open('Published')}
           style={{ padding: 14, backgroundColor: t.surface, borderRadius: 14 }}
@@ -204,6 +206,7 @@ export function PublishScreen() {
           />
           <PlaceField label="Destination" value={target} onChange={drop} />
           <Text style={{ color: t.text, fontWeight: '700', fontSize: 18 }}>2. Driver and vehicle</Text>
+          {guest?<Button title="Sign in to publish" onPress={()=>promptLogin(true)}/>:<>
           <PersonalInfo ready={ready} />
           <Vehicles
             cat={cat}
@@ -214,7 +217,7 @@ export function PublishScreen() {
               cap(max);
               setSeats((n) => Math.min(n, max));
             }}
-          />
+          /></>}
           <Text style={{ color: t.sub }}>
             Allow location while using MoveOn to publish. GPS only sets your pickup when you choose it.
           </Text>
@@ -306,6 +309,7 @@ export function PublishScreen() {
       <Pressable
         disabled={!API_CONFIGURED || busy}
         onPress={() => {
+          if(guest)return promptLogin(true);
           if (!complete) return Alert.alert('Save your personal information first');
           if (!vehicleId) return Alert.alert('Submit a photo and select a verified vehicle');
           if (!cityId || !origin || !target || (origin.lat === target.lat && origin.lng === target.lng))

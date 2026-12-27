@@ -1,3 +1,4 @@
+import {useAuth} from '../auth/AuthContext';
 import { TripOverview } from '../components/TripOverview';
 import { useRoute, CommonActions } from '@react-navigation/native';
 import { orderTrips, bookingFilters, BookingFilter, matchesBooking } from '../bookingFilter';
@@ -19,6 +20,7 @@ import type { RootStackParamList } from '../navigation/types';
 
 /** Booking, payment and journey are shown as three separate statuses: paid never means the trip is done. */
 export function BookingsScreen() {
+  const {status}=useAuth(); const guest=status!=='signedIn';
   const t = useTheme();
   const insets = useSafeAreaInsets();
   const nav = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
@@ -39,7 +41,7 @@ export function BookingsScreen() {
   const [error, setError] = useState<string | null>(null);
 
   const load = useCallback(async () => {
-    if (!API_CONFIGURED) return;
+    if (!API_CONFIGURED||guest) return;
     setLoading(true);
     setError(null);
     try {
@@ -49,13 +51,18 @@ export function BookingsScreen() {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [guest]);
   useFocusEffect(
     useCallback(() => {
       if (tab === 'My trips') void load();
     }, [load, tab]),
   );
 
+  if(guest && API_CONFIGURED) return <View style={{paddingTop:insets.top+32,padding:22,gap:12,backgroundColor:t.bg,flex:1}}>
+    <Text style={{fontSize:26,fontWeight:'800',color:t.text}}>Your trips</Text>
+    <Text style={{color:t.sub}}>After you book or publish a ride, your trips and messages will appear here.</Text>
+    <Pressable onPress={()=>nav.dispatch(CommonActions.navigate('Explore'))}><Text style={{color:t.primary,paddingVertical:14}}>Explore rides →</Text></Pressable>
+  </View>;
   if (!API_CONFIGURED)
     return (
       <ScrollView

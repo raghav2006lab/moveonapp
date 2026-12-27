@@ -1,6 +1,6 @@
-import {Button} from '../components/Controls';
+import { Button, Choice } from '../components/Controls';
 import React, { useState } from 'react';
-import {  Text, TextInput, View, Image, Alert } from 'react-native';
+import { Text, TextInput, View, Image, Alert } from 'react-native';
 import { useFocusEffect } from '@react-navigation/native';
 import * as Picker from 'expo-image-picker';
 import { manipulateAsync, SaveFormat } from 'expo-image-manipulator';
@@ -41,7 +41,9 @@ export function PersonalInfo({ ready }: { ready: (ok: boolean) => void }) {
     }, []),
   );
   if (!person)
-    return <Action label="Load personal information" run={async () => apply(await api<Person>('/profile'))} />;
+    return (
+      <Action label="Load personal information" run={async () => apply(await api<Person>('/profile'))} />
+    );
   return (
     <View style={{ backgroundColor: t.surface, borderRadius: 16, padding: 14, gap: 8 }}>
       <Text style={{ color: t.text, fontWeight: '700' }}>Personal information · {person.phone}</Text>
@@ -102,7 +104,60 @@ type Car = {
   seats: number;
   status: string;
   photo: boolean;
+  make: string;
+  model: string;
+  colour: string;
+  body_style: string;
+  licence: string;
+  portrait: boolean;
 };
+function Details({ car, refresh }: { car: Car; refresh: () => Promise<void> }) {
+  const t = useTheme();
+  const [values, set] = useState([car.make || '', car.model || '', car.colour || '']);
+  const [style, choose] = useState(
+    car.body_style ||
+      ({ BIKE: 'Bike', AUTO: 'Auto', VAN: 'Van', SUV: 'SUV', MINIBUS: 'Minibus' } as Record<string, string>)[
+        car.type
+      ] ||
+      '',
+  );
+  const [editing, edit] = useState(!car.make);
+  if (!editing)
+    return <Button title={values.join(' · ') + ' · ' + style + ' · Edit'} onPress={() => edit(true)} />;
+  return (
+    <View style={{ gap: 8 }}>
+      {car.type === 'CAR' && (
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 4 }}>
+          {['Sedan', 'Hatchback', 'Other'].map((k) => (
+            <Choice key={k} text={k} on={style === k} press={() => choose(k)} />
+          ))}
+        </View>
+      )}
+      {['Make (e.g. Tata)', 'Model (e.g. Nexon)', 'Colour'].map((hint, i) => (
+        <TextInput
+          key={hint}
+          value={values[i]}
+          maxLength={48}
+          placeholder={hint}
+          placeholderTextColor={t.sub}
+          style={{ color: t.text, borderColor: t.border, borderWidth: 1, borderRadius: 12, padding: 12 }}
+          onChangeText={(v) => set((old) => old.map((x, j) => (i === j ? v : x)))}
+        />
+      ))}
+      <Action
+        label="Save vehicle details"
+        run={async () => {
+          await api(path + '/details', {
+            method: 'POST',
+            body: { vehicleId: car.id, make: values[0], model: values[1], colour: values[2], style },
+          });
+          await refresh();
+          edit(false);
+        }}
+      />
+    </View>
+  );
+}
 const path = '/profile/vehicles';
 export function Vehicles({
   cat,
@@ -110,7 +165,7 @@ export function Vehicles({
   selected,
 }: {
   cat: string;
-  select: (id: string,capacity:number) => void;
+  select: (id: string, capacity: number) => void;
   selected: string;
 }) {
   const t = useTheme();
@@ -119,7 +174,8 @@ export function Vehicles({
     [seats, count] = useState(''),
     [type, kind] = useState('CAR');
   const [adding, add] = useState(false);
-  const [preview, photo] = useState<{ uri: string; id: string }>();
+  const [expiry, expire] = useState('');
+  const [preview, photo] = useState<{ uri: string; id: string; kind: string }>();
   const bike = cat === 'BIKE_POOL',
     taxi = cat === 'TAXI';
   const style = { padding: 12, borderRadius: 12, borderWidth: 1, borderColor: t.border, color: t.text };
@@ -131,8 +187,8 @@ export function Vehicles({
       refresh().catch(() => Alert.alert('Reload your vehicles'));
     }, []),
   );
-  async function upload(id: string, uri: string) {
-    const body = { vehicleId: id };
+  async function upload(id: string, uri: string, kind: string) {
+    const body = { vehicleId: id, kind, expiry };
     const r = await api<{ key: string; fields: Record<string, string>; uploadUrl: string }>(path + '/photo', {
       method: 'POST',
       body,
@@ -148,7 +204,7 @@ export function Vehicles({
   }
   return (
     <View style={{ gap: 8, padding: 12, backgroundColor: t.surface, borderRadius: 14 }}>
-      <Text style={{ color: t.text, fontWeight: '700' }}>Vehicle and photo</Text>
+      <Text style={{ color: t.text, fontWeight: '700' }}>Driver and vehicle verification</Text>
       {cars
         .filter((c) => c.commercial === taxi && (c.type === 'BIKE') === bike)
         .map((c) => (
@@ -159,23 +215,59 @@ export function Vehicles({
             {c.status !== 'VERIFIED' && (
               <Text style={{ color: t.sub }}>Vehicle approval required before publishing.</Text>
             )}
-            {c.photo ? (
-              <Text style={{ color: t.sub }}>Photo submitted</Text>
-            ) : (
-              <Action
-                label="Choose vehicle photo"
-                run={async () => {
-                  const r = await Picker.launchImageLibraryAsync({ quality: 0.9 });
-                  if (r.canceled) return;
-                  const a = r.assets[0];
-                  const file = await manipulateAsync(a.uri, [{ resize: { width: Math.min(1280, a.width) } }], {
-                    compress: 0.8,
-                    format: SaveFormat.JPEG,
-                  });
-                  photo({ uri: file.uri, id: c.id });
-                }}
+            <Details car={c} refresh={refresh} />
+            {c.licence !== 'VERIFIED' && c.licence !== 'PENDING' && (
+              <TextInput
+                style={style}
+                placeholderTextColor={t.sub}
+                placeholder="Licence expiry YYYY-MM-DD"
+                value={expiry}
+                onChangeText={expire}
               />
             )}
+            {['DRIVER_PHOTO', 'LICENCE', 'VEHICLE_PHOTO'].map((kind) => (
+              <View key={kind}>
+                {(
+                  kind === 'DRIVER_PHOTO'
+                    ? c.portrait
+                    : kind === 'LICENCE'
+                      ? ['VERIFIED', 'PENDING'].includes(c.licence)
+                      : c.photo
+                ) ? (
+                  <Text style={{ color: t.sub }}>
+                    {kind === 'LICENCE'
+                      ? 'Licence · ' + c.licence
+                      : kind === 'DRIVER_PHOTO'
+                        ? 'Driver photo submitted'
+                        : 'Vehicle photo submitted'}
+                  </Text>
+                ) : (
+                  <Action
+                    label={
+                      kind === 'LICENCE'
+                        ? 'Choose driving licence'
+                        : kind === 'DRIVER_PHOTO'
+                          ? 'Choose driver photo'
+                          : 'Choose vehicle photo'
+                    }
+                    run={async () => {
+                      const r = await Picker.launchImageLibraryAsync({ quality: 0.9 });
+                      if (r.canceled) return;
+                      const a = r.assets[0];
+                      const file = await manipulateAsync(
+                        a.uri,
+                        [{ resize: { width: Math.min(1280, a.width) } }],
+                        {
+                          compress: 0.8,
+                          format: SaveFormat.JPEG,
+                        },
+                      );
+                      photo({ uri: file.uri, id: c.id, kind });
+                    }}
+                  />
+                )}
+              </View>
+            ))}
             {preview?.id === c.id && (
               <>
                 <Image
@@ -183,13 +275,16 @@ export function Vehicles({
                   style={{ height: 150, width: '100%' }}
                   resizeMode="contain"
                 />
-                <Action label="Submit photo privately" run={() => upload(c.id, preview.uri)} />
+                <Action
+                  label={'Submit ' + preview.kind.replace('_', ' ').toLowerCase() + ' privately'}
+                  run={() => upload(c.id, preview.uri, preview.kind)}
+                />
               </>
             )}
-            {c.status === 'VERIFIED' && c.photo && (
+            {c.status === 'VERIFIED' && c.photo && c.make && c.portrait && c.licence === 'VERIFIED' && (
               <Button
                 title={selected === c.id ? '✓ Selected' : 'Use this vehicle'}
-                onPress={() => select(c.id,c.seats-1)}
+                onPress={() => select(c.id, c.seats - 1)}
               />
             )}
           </View>
@@ -198,8 +293,8 @@ export function Vehicles({
       {adding && (
         <>
           {!bike && (
-            <View style={{ flexDirection: 'row' }}>
-              {['CAR', 'SUV', 'VAN'].map((k) => (
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap' }}>
+              {['CAR', 'SUV', 'VAN', ...(taxi ? ['AUTO'] : [])].map((k) => (
                 <Button key={k} title={(type === k ? '✓ ' : '') + k} onPress={() => kind(k)} />
               ))}
             </View>

@@ -4,6 +4,7 @@ import { Pool } from 'pg';
 import { PG_POOL } from '../../db/db.module';
 
 export interface SearchParams {
+  listingId?:string;
   category?: string;
   fromLat: number; fromLng: number; toLat: number; toLng: number;
   radiusKm?: number;
@@ -34,7 +35,7 @@ export class SearchService {
    * Returns REAL inventory only (SCHEDULED, future, category enabled in city, not blocked).
    * Demo listings are flagged isDemo so the UI can label them.
    */
-  explore(userId:string, q:Record<string,string>) {
+  explore(userId:string|null, q:Record<string,string>) {
     if(q.category && !['CAR_POOL','TAXI','BUS','BIKE_POOL','OFFICE_COMMUTE'].includes(q.category))
       throw new BadRequestException('Invalid ride category');
     return this.inventory(userId, {
@@ -44,13 +45,19 @@ export class SearchService {
     });
   }
 
-  search(userId: string, p: SearchParams) {
+  async one(userId:string,listingId:string){
+    if(!/^[a-f0-9-]{36}$/i.test(listingId))throw new BadRequestException('Invalid ride');
+    const [ride]=await this.inventory(userId,{listingId});
+    if(!ride)throw new BadRequestException('This ride is no longer available to you.');
+    return ride;
+  }
+  search(userId: string|null, p: SearchParams) {
     return this.inventory(userId,p,p);
   }
 
-  private async inventory(userId:string,p:Partial<SearchParams>,route?:SearchParams) {
+  private async inventory(userId:string|null,p:Partial<SearchParams>,route?:SearchParams) {
     // Recheck the current allowlist even for tokens issued before preview mode.
-    if (process.env.MOVEON_HEALTH_ONLY === 'true') {
+    if (userId!==null && process.env.MOVEON_HEALTH_ONLY === 'true') {
       const phone = normalizePhone(process.env.MOVEON_OTP_TEST_PHONE);
       const driver = normalizePhone(process.env.MOVEON_UAT_DRIVER_PHONE);
       if (!phone || process.env.MOVEON_SEARCH_PREVIEW !== 'true')
@@ -69,6 +76,8 @@ export class SearchService {
 
     const args: unknown[] = route ? [route.fromLat,route.fromLng,route.toLat,route.toLng,userId] : [null,null,null,null,userId];
     const where: string[] = [];
+    if(userId===null)where.push('verified = TRUE');
+    if(p.listingId){args.push(p.listingId);where.push('id=$'+args.length)}
     if (p.category) { args.push(p.category); where.push(`category = $${args.length}::category`); }
     if (p.date) {
       if (!/^\d{4}-\d{2}-\d{2}$/.test(p.date)) throw new BadRequestException('date must be YYYY-MM-DD');
@@ -92,7 +101,7 @@ export class SearchService {
 
     const sql = `
       WITH base AS (
-        SELECT l.id, l.category, l.origin_name, l.dest_name, l.departs_at, l.total_seats, l.price_per_seat,
+        SELECT l.id, l.category, l.origin_name,l.dest_name, l.departs_at, l.total_seats, l.price_per_seat,
                l.allows_full_vehicle, l.is_demo, l.preferences,
                haversine_km($1,$2,l.origin_lat,l.origin_lng) AS pickup_km,
                haversine_km($3,$4,l.dest_lat,l.dest_lng) AS drop_km,
@@ -112,7 +121,7 @@ export class SearchService {
                   CASE b.category WHEN 'CAR_POOL' THEN 'CARPOOL_PUBLISHER' WHEN 'TAXI' THEN 'TAXI_DRIVER'
                        WHEN 'BIKE_POOL' THEN 'BIKE_PUBLISHER' WHEN 'BUS' THEN 'BUS_OPERATOR' ELSE 'CARPOOL_PUBLISHER' END) AS verified
           FROM base b
-         WHERE b.owner_id <> $5
+         WHERE b.owner_id IS DISTINCT FROM $5
            AND NOT EXISTS (SELECT 1 FROM user_blocks ub WHERE (ub.blocker_id=$5 AND ub.blocked_id=b.owner_id) OR (ub.blocker_id=b.owner_id AND ub.blocked_id=$5))
            AND (b.city_id IS NULL OR EXISTS (SELECT 1 FROM city_categories cc WHERE cc.city_id=b.city_id AND cc.category=b.category AND cc.enabled))
       )
@@ -125,9 +134,15 @@ export class SearchService {
        LIMIT $${lIdx}`;
     const { rows } = await this.pool.query(sql, args);
     return rows.map((r) => ({
-      listingId: r.id, category: r.category, origin: r.origin_name, destination: r.dest_name, departsAt: r.departs_at,
+      listingId: r.id, category: r.category, origin: userId?r.origin_name:area(r.origin_name), destination: userId?r.dest_name:area(r.dest_name), departsAt: r.departs_at,
       pricePerSeat: Number(r.price_per_seat), totalSeats: r.total_seats, availableSeats: r.available_seats, allowsFullVehicle: r.allows_full_vehicle,
-      rating: r.rating, verified: r.verified, pickupDistanceKm: route ? r.pickup_km : null, dropDistanceKm: route ? r.drop_km : null, isDemo: r.is_demo,
+      rating: r.rating, verified: r.verified, pickupDistanceKm: userId && route ? r.pickup_km : null, dropDistanceKm: userId && route ? r.drop_km : null, isDemo: r.is_demo,
     }));
   }
+}
+
+// Guest results never include user-entered street addresses or names.
+const cities:string[]=["Delhi", "Gurugram", "Noida", "Faridabad", "Sonipat", "Rohtak", "Bhiwani", "Jind", "Hisar", "Sirsa", "Panipat", "Karnal", "Kurukshetra", "Ambala", "Chandigarh", "Ludhiana", "Amritsar", "Dehradun", "Jaipur", "Agra", "Lucknow", "Ahmedabad", "Mumbai", "Pune", "Hyderabad", "Bengaluru", "Chennai", "Kolkata"];
+function area(label:string){
+  return cities.find(city=>label.toLowerCase().split(',').some(part=>part.trim().toLowerCase()===city.toLowerCase()))||'Meeting area';
 }

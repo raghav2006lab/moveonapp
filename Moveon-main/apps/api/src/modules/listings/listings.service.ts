@@ -1,4 +1,4 @@
-import {requireProfile, photoSubmitted} from '../profile/ride-access';
+import {requireProfile, driverChecks, photoSubmitted} from '../profile/ride-access';
 import { BadRequestException, ConflictException, ForbiddenException, Inject, Injectable, NotFoundException } from '@nestjs/common';
 import { Pool } from 'pg';
 import { Category, FeeRule, previewPlatformFee, DEFAULT_FEE_RULES } from '@moveon/shared';
@@ -58,10 +58,11 @@ function km(a: Place, b: Place) {
 export class ListingsService {
   constructor(@Inject(PG_POOL) private pool: Pool, private fees: PlatformFeesService) {}
 
-  async options(userId: string) {
+  async options(userId: string|null) {
     const cities = await this.pool.query(
       `SELECT c.id, c.name, c.state, cc.category FROM cities c JOIN city_categories cc ON cc.city_id=c.id
        WHERE c.active AND cc.enabled ORDER BY c.name`);
+    if(userId===null)return {cities:cities.rows,vehicles:[]};
     const vehicles = await this.pool.query(
       `SELECT id, registration_number AS label, vehicle_type AS type, is_commercial AS commercial FROM vehicles
        WHERE owner_id=$1 AND status='VERIFIED' ORDER BY registration_number`, [userId]);
@@ -101,13 +102,16 @@ export class ListingsService {
         operatorId = dto.operatorId;
       } else {
         if (!dto.vehicleId) throw new BadRequestException('vehicleId required');
-        const v = await c.query(`SELECT vehicle_type, is_commercial, seats, status, ${photoSubmitted} AS photo FROM vehicles WHERE id=$1 AND owner_id=$2`, [dto.vehicleId, userId]);
+        const v = await c.query(`SELECT registration_number,make,model,colour,body_style,${driverChecks},vehicle_type, is_commercial, seats, status, ${photoSubmitted} AS photo FROM vehicles WHERE id=$1 AND owner_id=$2`, [dto.vehicleId, userId]);
         const veh = v.rows[0];
         if (!veh) throw new NotFoundException('Vehicle not found');
         if (veh.status !== 'VERIFIED') throw new ForbiddenException('Vehicle is not verified');
         if ((dto.category === 'BIKE_POOL') !== (veh.vehicle_type === 'BIKE'))
           throw new BadRequestException('Select a vehicle matching the ride category');
         if(!veh.photo) throw new ForbiddenException("Submit a photo of this vehicle first");
+        if(!veh.registration_number.trim()||!veh.make||!veh.model||!veh.colour||!veh.body_style||!veh.portrait)
+          throw new ForbiddenException('Save vehicle details and submit your driver photo');
+        if(veh.licence!=='VERIFIED')throw new ForbiddenException('A current verified driving licence is required');
         // Separation: personal categories only with private vehicles; taxi only with commercial vehicles.
         if (dto.category === 'TAXI' && !veh.is_commercial) throw new ForbiddenException('Taxi requires a commercial vehicle');
         if (dto.category !== 'TAXI' && veh.is_commercial) throw new ForbiddenException('Commercial vehicles cannot be used for private cost-sharing');

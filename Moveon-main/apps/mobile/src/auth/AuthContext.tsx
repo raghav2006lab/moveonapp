@@ -8,9 +8,13 @@ type Status = 'loading' | 'signedOut' | 'signedIn';
 
 interface AuthValue {
   status: Status;
+  session: number;
+  login: boolean;
+  promptLogin: (show: boolean) => void;
+  google: (idToken: string) => Promise<boolean>;
   configured: boolean;
   requestOtp: (phone: string) => Promise<void>;
-  signIn: (phone: string, code: string) => Promise<void>;
+  signIn: (phone: string, code: string, googleToken?: string) => Promise<void>;
   signOut: () => Promise<void>;
 }
 
@@ -34,41 +38,97 @@ export function phoneForServer(input: string): string {
 }
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
+  const [session, reset] = useState(0);
+  const [login, promptLogin] = useState(false);
   const [status, setStatus] = useState<Status>('loading');
 
   const clear = useCallback(async () => {
+    reset((n) => n + 1);
+    promptLogin(false);
     setToken(null);
-    try { await SecureStore.deleteItemAsync(KEY); } catch { /* nothing stored */ }
+    try {
+      await SecureStore.deleteItemAsync(KEY);
+    } catch {
+      /* nothing stored */
+    }
     setStatus('signedOut');
   }, []);
 
   useEffect(() => {
-    setUnauthorizedHandler(() => { void clear(); });
-    if (!API_CONFIGURED) { setStatus('signedOut'); return () => setUnauthorizedHandler(null); }
+    setUnauthorizedHandler(() => {
+      void clear();
+    });
+    if (!API_CONFIGURED) {
+      setStatus('signedOut');
+      return () => setUnauthorizedHandler(null);
+    }
     let alive = true;
     (async () => {
       let saved: string | null = null;
-      try { saved = await SecureStore.getItemAsync(KEY); } catch { /* treat as signed out */ }
+      try {
+        saved = await SecureStore.getItemAsync(KEY);
+      } catch {
+        /* treat as signed out */
+      }
       if (!alive) return;
-      if (saved && !expired(saved)) { setToken(saved); setStatus('signedIn'); } else { await clear(); }
+      if (saved && !expired(saved)) {
+        setToken(saved);
+        setStatus('signedIn');
+      } else {
+        await clear();
+      }
     })();
-    return () => { alive = false; setUnauthorizedHandler(null); };
+    return () => {
+      alive = false;
+      setUnauthorizedHandler(null);
+    };
   }, [clear]);
 
-  const value = useMemo<AuthValue>(() => ({
-    status,
-    configured: API_CONFIGURED,
-    requestOtp: async (phone) => { await api('/auth/otp/request', { method: 'POST', body: { phone: phoneForServer(phone) } }); },
-    signIn: async (phone, code) => {
-      const res = await api<{ token?: string; accessToken?: string }>('/auth/otp/verify', { method: 'POST', body: { phone: phoneForServer(phone), code } });
-      const t = res?.token ?? res?.accessToken;
-      if (typeof t !== 'string') throw new ApiError(0, 'Sign in did not return a login. Please try again.');
-      setToken(t);
-      try { await SecureStore.setItemAsync(KEY, t); } catch { /* still signed in for this session */ }
-      setStatus('signedIn');
-    },
-    signOut: async () => { try { await disableAlerts(); } catch { /* Allow offline logout. */ } await clear(); },
-  }), [status, clear]);
+  const accept = useCallback(async (t: string) => {
+    if (!t) throw new ApiError(0, 'Please try signing in again.');
+    setToken(t);
+    try {
+      await SecureStore.setItemAsync(KEY, t);
+    } catch {}
+    promptLogin(false);
+    setStatus('signedIn');
+  }, []);
+  const value = useMemo<AuthValue>(
+    () => ({
+      status,
+      login,
+      promptLogin,
+      session,
+      google: async (idToken) => {
+        const r = await api<{ token?: string }>('/auth/google', { method: 'POST', body: { idToken } });
+        if (!r.token) return false;
+        await accept(r.token);
+        return true;
+      },
+      configured: API_CONFIGURED,
+      requestOtp: async (phone) => {
+        await api('/auth/otp/request', { method: 'POST', body: { phone: phoneForServer(phone) } });
+      },
+      signIn: async (phone, code, googleToken) => {
+        const res = await api<{ token?: string; accessToken?: string }>('/auth/otp/verify', {
+          method: 'POST',
+          body: { phone: phoneForServer(phone), code, googleToken },
+        });
+        const t = res?.token ?? res?.accessToken;
+        if (typeof t !== 'string') throw new ApiError(0, 'Sign in did not return a login. Please try again.');
+        await accept(t);
+      },
+      signOut: async () => {
+        try {
+          await disableAlerts();
+        } catch {
+          /* Allow offline logout. */
+        }
+        await clear();
+      },
+    }),
+    [status, clear, login, session, accept],
+  );
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

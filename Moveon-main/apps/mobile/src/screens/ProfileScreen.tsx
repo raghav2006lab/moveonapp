@@ -53,7 +53,7 @@ export function ProfileScreen() {
   const t = useTheme(),
     insets = useSafeAreaInsets(),
     preview = useContext(Preview);
-  const { configured, signOut } = useAuth();
+  const {status, signOut}=useAuth(); const configured=status==='signedIn';
   const { mode, change } = useAppearance();
   const [section, toggle] = useState('');
   function group(title: string, icon: React.ComponentProps<typeof Shortcut>['icon'], content: React.ReactNode) {
@@ -84,7 +84,7 @@ export function ProfileScreen() {
           <TripOverview />
         </>
       ) : (
-        <Text style={{ color: t.sub }}>Offline demo</Text>
+        <Text style={{ color: t.sub }}>Browsing as a guest</Text>
       )}
       <Text style={{ fontWeight: '800', color: t.text, fontSize: 20, marginTop: 10 }}>Settings</Text>
       {group(

@@ -78,6 +78,10 @@ export async function seedRidePreview(pool: Pool, phones: { passenger: string; d
       "INSERT INTO vehicles(owner_id,vehicle_type,registration_number,seats,status) VALUES($1,'CAR','UAT-CAR',4,'VERIFIED') ON CONFLICT DO NOTHING",
       [driver],
     );
+    // Synthetic only, inside the database and test-pair checks above.
+    await c.query(`INSERT INTO documents(user_id,doc_type,storage_key,status,expires_on)
+      SELECT $1,'LICENCE','uat/simulated-licence','VERIFIED',CURRENT_DATE+365
+      WHERE NOT EXISTS (SELECT 1 FROM documents WHERE user_id=$1 AND doc_type='LICENCE')`,[driver]);
     for (const [name, state] of [
       ['Delhi', 'Delhi'],
       ['Chandigarh', 'Chandigarh'],

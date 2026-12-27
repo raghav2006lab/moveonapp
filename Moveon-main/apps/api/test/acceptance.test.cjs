@@ -117,10 +117,23 @@ async function setup(t, preview = false) {
     );
     return data;
   }
-  return { api, accounts, id, sql, codes, phones };
+  return { api, accounts, id, sql, codes, phones,url };
 }
 test('MoveOn role acceptance over HTTP', async (t) => {
   const { api, accounts, id, sql, codes } = await setup(t);
+  await t.test('Google requires a verified phone before the first session',async()=>{
+    process.env.GOOGLE_WEB_CLIENT_ID='test-client';
+    t.mock.method(require('google-auth-library').OAuth2Client.prototype,'verifyIdToken',async({audience,idToken})=>{
+      if(audience!=='test-client'||idToken!=='valid')throw Error();
+      return {getPayload:()=>({sub:'example',email_verified:true})};
+    });
+    await api(null,'auth/google',{idToken:'wrong'},401);
+    assert.deepEqual(await api(null,'auth/google',{idToken:'valid'}),{phoneRequired:true});
+    const phone='+919999123456';
+    await api(null,'auth/otp/request',{phone});
+    const r=await api(null,'auth/otp/verify',{phone,code:codes.get(phone),googleToken:'valid'});
+    assert.equal((await api(null,'auth/google',{idToken:'valid'})).userId,r.userId);
+  });
   const roles = [
     'PASSENGER',
     'CARPOOL_PUBLISHER',
@@ -195,6 +208,10 @@ test('MoveOn role acceptance over HTTP', async (t) => {
           category === 'TAXI',
         ],
       );
+    }
+    if(dto.vehicleId){
+      await api(role,'profile/vehicles/details',{vehicleId:dto.vehicleId,make:'Test',model:'One',colour:'Blue',style:category==='BIKE_POOL'?'Bike':'Sedan'});
+      await sql("INSERT INTO documents(user_id,doc_type,storage_key,status,expires_on) VALUES ($1,'LICENCE',$2,'VERIFIED',CURRENT_DATE+30),($1,'DRIVER_PHOTO',$3,'PENDING',null)",[accounts[role].userId,randomUUID(),randomUUID()]);
     }
     if(dto.vehicleId)await sql("INSERT INTO documents(user_id,vehicle_id,doc_type,storage_key) SELECT owner_id,id,'VEHICLE_PHOTO',id::text FROM vehicles WHERE id=$1",[dto.vehicleId]);
     await api(rider, 'listings', dto, 403);
@@ -285,7 +302,7 @@ test('MoveOn role acceptance over HTTP', async (t) => {
 });
 
 test('restricted two-phone preview from login to reservation', async (t) => {
-  const { api, accounts, codes, phones } = await setup(t, true);
+  const { api, accounts, codes, phones,url } = await setup(t, true);
   await api(null, 'auth/otp/request', { phone: '9000000009' }, 401);
   for (const [role, phone] of Object.entries(phones)) {
     await api(null, 'auth/otp/request', { phone });
@@ -322,11 +339,29 @@ test('restricted two-phone preview from login to reservation', async (t) => {
   await api('driver',photo,{vehicleId,key});
   assert.equal(check.mock.calls.length,1);
   assert.deepEqual(check.mock.calls[0].arguments,[key,{'image/jpeg':4000000}]);
+  await api('driver','listings',dto,403);
+  const details={vehicleId,make:'Test',model:'Alpha',colour:'Blue',style:'Sedan'};
+  await api('passenger','profile/vehicles/details',details,400);
+  await api('driver','profile/vehicles/details',{...details,colour:' '},400);
+  await api('driver','profile/vehicles/details',details);
+  await api('driver','listings',dto,403);
+  const kind='DRIVER_PHOTO';
+  const portrait=await api('driver',photo,{vehicleId,kind});
+  await api('driver',photo,{vehicleId,kind,key:portrait.key});
   process.env.MAPBOX_TOKEN='test-token';
+  const localFetch=target=>new Promise((resolve,reject)=>require('node:http').get(target,res=>{let body='';res.on('data',c=>body+=c);res.on('end',()=>resolve({status:res.statusCode,text:()=>body}));}).on('error',reject));
+  assert.match(await (await localFetch(url+'/map/leaflet.js')).text(),/Leaflet/);
+  assert.match(await (await localFetch(url+'/map/leaflet.css')).text(),/leaflet-container/);
   t.mock.method(globalThis,'fetch',async url=>{
+    if(url.includes('tiles/256/8/128/135?'))return new Response('tile',{headers:{'Content-Type':'image/png'}});
+    if(url.includes('geocode/v6/reverse'))return Response.json({features:[{properties:{full_address:'Test gate'}}]});
     assert.match(url,/static\/77,28,12\/512x512/);
     return new Response('tile');
   });
+  assert.equal((await api(null,'map/reverse',{lat:28,lng:77})).address,'Test gate');
+  await api(null,'map/reverse',{lat:90,lng:77},400);
+  assert.equal(await (await localFetch(url+'/map/tiles/8/128/135')).text(),'tile');
+  assert.equal((await localFetch(url+'/map/tiles/8/300/135')).status,400);
   const tile=await api('driver','map',{lat:28,lng:77,zoom:12});
   assert.equal(tile.image,'data:image/png;base64,dGlsZQ==');
   await api('driver','listings',{...dto,locationAllowed:false},403);
@@ -338,6 +373,11 @@ test('restricted two-phone preview from login to reservation', async (t) => {
   assert.deepEqual(await api('passenger','explore?category=BUS'),[]);
   await api('passenger','explore?category=invalid',null,400);
   await api(null,'explore',null,401);
+  assert.equal((await api(null,'browse/explore'))[0].listingId,listingId);
+  assert.equal((await api('passenger','ride-summary?id='+listingId)).listingId,listingId);
+  await api(null,'ride-summary?id='+listingId,null,401);
+  assert.deepEqual((await api(null,'browse/listings/options')).vehicles,[]);
+  await api(null,'listings',dto,401);
   await api('passenger','checkout/bookings',{listingId,seats:1,idempotencyKey:randomUUID()},403);
   await api('passenger','profile',{fullName:'Test rider',email:'rider@example.org'},200);
   assert.deepEqual(await api('driver', 'search?fromLat=28.61&fromLng=77.2&toLat=30.73&toLng=76.78&seats=2'), []);
