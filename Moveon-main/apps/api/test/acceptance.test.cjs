@@ -415,10 +415,15 @@ test('restricted two-phone preview from login to reservation', async (t) => {
   assert.equal(match.listingId, listingId);
   await api('passenger','checkout/bookings',{listingId,seats:1,idempotencyKey:randomUUID(),boarding:segment.alighting,alighting:segment.boarding},400);
   const { bookingId } = await api('passenger', 'checkout/bookings', {
-    listingId,
+    listingId,boarding:segment.boarding,alighting:segment.alighting,
     seats: 2,
     idempotencyKey: randomUUID(),
   });
+  const own=(await api("passenger","my/bookings"))[0];
+  assert.equal(own.origin,"Karnal");
+  assert.equal(own.destination,"Ambala");
+  assert.equal((await api("passenger","ride-updates")).routes[0].rides.length,0);
+  assert.ok((await api("driver","ride-updates")).notices.length);
   assert.deepEqual(await api('passenger','explore'),[]);
   assert.deepEqual(await api('passenger','my/bookings/published'),[]);
   assert.equal((await api('driver','my/bookings/published'))[0].bookings,1);
