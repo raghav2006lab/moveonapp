@@ -5,7 +5,7 @@ import { useFocusEffect } from '@react-navigation/native';
 import * as Picker from 'expo-image-picker';
 import { manipulateAsync, SaveFormat } from 'expo-image-manipulator';
 import { api } from '../api/client';
-import { useTheme } from '../theme';
+import { Preview,useTheme } from '../theme';
 import { Action } from './RouteActions';
 
 type Person = { full_name: string | null; email: string | null; phone: string };
@@ -169,6 +169,7 @@ export function Vehicles({
   selected?: string;
 }) {
   const t = useTheme();
+  const testing=React.useContext(Preview);
   const [cars, list] = useState<Car[]>([]);
   const [reg, number] = useState(''),
     [seats, count] = useState(''),
@@ -268,6 +269,7 @@ export function Vehicles({
                 )}
               </View>
             ))}
+            {!testing&&<ReviewPapers vehicleId={c.id} role={taxi?'TAXI_DRIVER':bike?'BIKE_PUBLISHER':'CARPOOL_PUBLISHER'}/>}
             {preview?.id === c.id && (
               <>
                 <Image
@@ -343,4 +345,52 @@ export function Vehicles({
       <Action label="Refresh vehicles" run={refresh} />
     </View>
   );
+}
+
+type Paper={doc_type:string;vehicle_id:string|null;status:string;reject_reason?:string};
+function ReviewPapers({vehicleId,role}:{vehicleId:string;role:string}){
+ const t=useTheme();
+ const [docs,set]=useState<Paper[]>();
+ const [expiry,date]=useState('');
+ const [status,update]=useState('');
+ const path='/verification/';
+ async function refresh(){
+   const r=await api<{documents:Paper[];roles:{role:string;status:string}[]}>(path+'status');
+   set(r.documents);
+   update(r.roles.find(x=>x.role===role)?.status||'Not requested');
+ }
+ async function submit(docType:string){
+   const expiresOn=['INSURANCE','PERMIT'].includes(docType)?expiry:undefined;
+   if(expiresOn!==undefined&&(!/^\d{4}-\d{2}-\d{2}$/.test(expiry)||!Number.isFinite(Date.parse(expiry))||
+      new Date(expiry).toISOString().slice(0,10)!==expiry||expiry<=new Date().toISOString().slice(0,10)))
+      throw Error('Enter the future expiry date for this document first.');
+   const pick=await Picker.launchImageLibraryAsync({quality:1});
+   if(pick.canceled)return;
+   const a=pick.assets[0];
+   const file=await manipulateAsync(a.uri,[{resize:{width:Math.min(2000,a.width)}}],{compress:0.9,format:SaveFormat.JPEG});
+   const r=await api<{fields:Record<string,string>;storageKey:string;uploadUrl:string}>(path+'documents/presign',{method:'POST',body:{docType,contentType:'image/jpeg'}});
+   const form=new FormData();
+   for(const [k,v] of Object.entries(r.fields))form.append(k,v);
+   form.append('file',{uri:file.uri,type:'image/jpeg',name:'document.jpg'} as any);
+   const res=await fetch(r.uploadUrl,{method:'POST',body:form});
+   if(!res.ok)throw Error('Upload failed. Please try a smaller image.');
+   await api(path+'documents',{method:'POST',body:{storageKey:r.storageKey,docType,vehicleId:docType==='ID'?undefined:vehicleId,expiresOn}});
+   date('');await refresh();
+ }
+ return <View style={{gap:8}}>
+  <Action label={docs?'Refresh driver review':'Driver documents & approval'} run={refresh}/>
+  {docs&&<>
+   <Text style={{color:t.text}}>Publisher status · {status}</Text>
+   <Text style={{color:t.sub}}>Enter the expiry before uploading insurance or a permit. Selecting an image sends it for private review.</Text>
+   <TextInput value={expiry} onChangeText={date} placeholder="Expiry YYYY-MM-DD" placeholderTextColor={t.sub} style={{color:t.text,padding:12,borderWidth:1,borderColor:t.border,borderRadius:12}}/>
+   {['ID','RC','INSURANCE',...(role==='TAXI_DRIVER'?['PERMIT']:[])].map(kind=>{
+     const d=docs.find(x=>x.doc_type===kind&&x.vehicle_id===(kind==='ID'?null:vehicleId));
+     return <View key={kind}>
+      {d&&<Text style={{color:t.text}}>{kind} · {d.status} {d.reject_reason}</Text>}
+      {!['VERIFIED','PENDING'].includes(d?.status||'')&&<Action label={'Upload '+kind} run={()=>submit(kind)}/>}
+     </View>
+   })}
+   {status!=='VERIFIED'&&<Action label="Request publisher approval" run={async()=>{await api(path+'roles',{method:'POST',body:{role}});await refresh()}}/>}
+  </>}
+ </View>
 }

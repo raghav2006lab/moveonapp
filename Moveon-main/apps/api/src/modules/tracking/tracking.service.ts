@@ -43,10 +43,11 @@ export class TrackingService {
     const result = await this.pool.query(
       `SELECT l.id,l.origin_name AS origin,l.dest_name AS destination,l.departs_at AS "departsAt",
        coalesce(jsonb_agg(jsonb_build_object('id',b.id,'name',coalesce(u.full_name,'Passenger'),
-       'seats',b.seats_count,'boarded',b.pickup_verified_at IS NOT NULL) ORDER BY b.id)
+       'pickup',coalesce(ps.name,l.origin_name),'drop',coalesce(ds.name,l.dest_name),'seats',b.seats_count,'boarded',b.pickup_verified_at IS NOT NULL) ORDER BY b.id)
        FILTER (WHERE b.id IS NOT NULL),'[]'::jsonb) AS passengers
        FROM listings l LEFT JOIN bus_operators bo ON bo.id=l.operator_id
        LEFT JOIN bookings b ON b.listing_id=l.id AND b.booking_status='CONFIRMED' AND b.payment_status IN ('SUCCESS','PENDING')
+       LEFT JOIN listing_stops ps ON ps.id=b.boarding_stop LEFT JOIN listing_stops ds ON ds.id=b.alighting_stop
        LEFT JOIN users u ON u.id=b.passenger_id
        WHERE coalesce(l.publisher_id,bo.owner_user_id)=$1 AND l.trip_status NOT IN ('COMPLETED','CANCELLED')
        AND (l.departs_at >= now()-interval '12 hours' OR b.dropped_at IS NOT NULL)

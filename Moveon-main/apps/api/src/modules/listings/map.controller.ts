@@ -47,6 +47,29 @@ async function mapbox(path: string) {
 @Controller('map')
 @UseGuards(MapLimit)
 export class MapController {
+  @Post('suggest')
+  async suggest(@Body() b:{text:string}){
+    if(typeof b?.text!=='string'||b.text.trim().length<3||b.text.length>100)throw new BadRequestException('Enter a place');
+    const r=await mapbox('search/geocode/v6/forward?country=in&limit=5&language=en&q='+encodeURIComponent(b.text.trim())+'&');
+    const data=await r.json() as {features?:Array<{properties:{full_address?:string;name?:string};geometry:{coordinates:number[]}}>}
+    return (data.features||[]).flatMap(f=>{
+      const [lng,lat]=f.geometry.coordinates;
+      const name=f.properties.full_address||f.properties.name;
+      return name&&Number.isFinite(lat)&&Number.isFinite(lng)?[{name:name.slice(0,80),lat,lng}]:[];
+    });
+  }
+  @Post('route')
+  async route(@Body() b:{points:{lat:number;lng:number}[]}){
+    if(!Array.isArray(b?.points)||b.points.length<2||b.points.length>7||
+       b.points.some(p=>!p||![p.lat,p.lng].every(Number.isFinite)||Math.abs(p.lat)>85||Math.abs(p.lng)>180))
+      throw new BadRequestException('Select valid stops');
+    const coords=b.points.map(p=>p.lng+','+p.lat).join(';');
+    const r=await mapbox('directions/v5/mapbox/driving/'+coords+'?overview=simplified&geometries=geojson&');
+    const data=await r.json() as {routes?:Array<{distance:number;duration:number;geometry:{coordinates:number[][]}}>};
+    const best=data.routes?.[0];
+    if(!best)throw new BadRequestException('No road route found');
+    return {km:Math.round(best.distance/100)/10,minutes:Math.ceil(best.duration/60),line:best.geometry.coordinates.map(([x,y])=>[y,x])};
+  }
   @Get('leaflet.js')
   @Header('Content-Type', 'application/javascript')
   js() {

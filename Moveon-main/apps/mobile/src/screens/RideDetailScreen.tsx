@@ -27,7 +27,7 @@ export function RideDetailScreen({
   useEffect(() => {
     if (guest) return;
     let live = true;
-    api<typeof ride>('/ride-summary?id=' + ride.listingId)
+    api<typeof ride>('/ride-summary?id=' + ride.listingId+'&boarding='+(ride.boarding||'')+'&alighting='+(ride.alighting||''))
       .then((r) => {
         if (live) {
           refresh(r);
@@ -108,7 +108,7 @@ export function RideDetailScreen({
     setError(null);
     try {
       const r = await createBooking({
-        listingId: ride.listingId,
+        listingId: ride.listingId, boarding:ride.boarding,alighting:ride.alighting,
         seats: count,
         fullVehicle: whole || undefined,
         seatLabels: isBus ? labels : undefined,
@@ -129,6 +129,7 @@ export function RideDetailScreen({
       contentContainerStyle={{ padding: 16, gap: 16, paddingBottom: 40 }}
     >
       {!guest && <RouteActions ride={ride} seats={count || route.params.seats} />}
+      {!!(ride.boarding||ride.alighting)&&<Text style={{color:t.primary}}>Intermediate stop · Full listed fare applies. Time shown is the driver’s initial departure. Confirm the meeting time in chat.</Text>}
       <View style={{ gap: 4 }}>
         <Text style={{ color: t.dark ? t.primary : m.color, fontWeight: '700' }}>{m.label}</Text>
         <Text style={{ color: t.text, fontSize: 22, fontWeight: '800' }}>

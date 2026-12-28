@@ -285,6 +285,8 @@ test('MoveOn role acceptance over HTTP', async (t) => {
     assert.equal(incoming.body, 'Where should I wait?');
     assert.equal(await inbox(other), undefined);
     await api(owner, 'chats/' + conversationId + '/read', {upTo: incoming.id});
+    assert.equal((await api(rider,'chats/'+conversationId+'/receipt')).seenThrough,incoming.id);
+    await api(other,'chats/'+conversationId+'/receipt',null,404);
     assert.equal((await inbox(owner)).unread, 0);
     await api(owner, messages, { text: 'At pickup', clientId: randomUUID() });
     assert.equal((await inbox(rider)).unread, 1);
@@ -363,6 +365,8 @@ test('restricted two-phone preview from login to reservation', async (t) => {
   assert.match(await (await localFetch(url+'/map/leaflet.css')).text(),/leaflet-container/);
   t.mock.method(globalThis,'fetch',async url=>{
     if(url.includes('tiles/256/8/128/135?'))return new Response('tile',{headers:{'Content-Type':'image/png'}});
+    if(url.includes('geocode/v6/forward'))return Response.json({features:[{geometry:{coordinates:[77,28]},properties:{full_address:'Test gate'}}]});
+    if(url.includes('directions/v5/'))return Response.json({routes:[{distance:1500,duration:90,geometry:{coordinates:[[77,28],[78,29]]}}]});
     if(url.includes('tilequery/'))return Response.json({features:[{properties:{name:'Local park',tilequery:{distance:52}}}]});
     if(url.includes('geocode/v6/reverse'))return Response.json({features:[{properties:{full_address:'Test gate'}}]});
     assert.match(url,/static\/77,28,12\/512x512/);
@@ -379,8 +383,21 @@ test('restricted two-phone preview from login to reservation', async (t) => {
   assert.equal(tile.image,'data:image/png;base64,dGlsZQ==');
   await api('driver','listings',{...dto,locationAllowed:false},403);
   assert.equal((await api('driver','profile/vehicles'))[0].photo,true);
+  assert.equal((await api(null,'map/suggest',{text:'Test gate'}))[0].lat,28);
+  assert.deepEqual(await api(null,'map/route',{points:[{lat:28,lng:77},{lat:29,lng:78}]}),{km:1.5,minutes:2,line:[[28,77],[29,78]]});
   await api('driver','map',{lat:91,lng:0,zoom:12},400);
+  const from={name:'Karnal',lat:29.68,lng:76.99},to={name:'Ambala',lat:30.38,lng:76.78};
+  dto.stops=[from,to];
   const { listingId } = await api('driver', 'listings', dto);
+  const [segment]=await api(null,'browse/search?fromLat=29.68&fromLng=76.99&toLat=30.38&toLng=76.78&radiusKm=3');
+  assert.ok(segment.boarding && segment.alighting);
+  assert.deepEqual(await api(null,'browse/search?toLat=29.68&toLng=76.99&fromLat=30.38&fromLng=76.78&radiusKm=3'),[]);
+  assert.equal((await api('passenger','ride-summary?id='+listingId+'&boarding='+segment.boarding+'&alighting='+segment.alighting)).origin,'Karnal');
+  await api('passenger','ride-requests',{from,to,seats:2});
+  const [watch]=(await api('passenger','ride-updates')).routes;
+  assert.equal(watch.rides[0].listingId,listingId);
+  await api('driver','ride-requests/remove',{id:watch.id});
+  assert.equal((await api('passenger','ride-updates')).routes.length,1);
   assert.equal((await api('passenger','explore?category=CAR_POOL&verifiedOnly=true'))[0].listingId,listingId);
   assert.deepEqual(await api('driver','explore'),[]);
   assert.deepEqual(await api('passenger','explore?category=BUS'),[]);
@@ -396,6 +413,7 @@ test('restricted two-phone preview from login to reservation', async (t) => {
   assert.deepEqual(await api('driver', 'search?fromLat=28.61&fromLng=77.2&toLat=30.73&toLng=76.78&seats=2'), []);
   const [match] = await api('passenger', 'search?fromLat=28.61&fromLng=77.2&toLat=30.73&toLng=76.78&seats=2');
   assert.equal(match.listingId, listingId);
+  await api('passenger','checkout/bookings',{listingId,seats:1,idempotencyKey:randomUUID(),boarding:segment.alighting,alighting:segment.boarding},400);
   const { bookingId } = await api('passenger', 'checkout/bookings', {
     listingId,
     seats: 2,

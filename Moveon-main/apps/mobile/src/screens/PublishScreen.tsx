@@ -1,3 +1,4 @@
+import {RoutePreview} from '../components/RoutePreview';
 import {useAuth} from '../auth/AuthContext';
 import {Button} from '../components/Controls';
 import { useTripsTab } from '../components/TripOverview';
@@ -38,6 +39,7 @@ export function PublishScreen() {
   const [options, setOptions] = useState<Options>();
   const [cityId, city] = useState('');
   const [vehicleId, vehicle] = useState('');
+  const [stops,via]=useState<(Place|null)[]>([]);
   const [origin, pick] = useState<Place | null>(null);
   const [target, drop] = useState<Place | null>(null);
   const [complete, ready] = useState(false);
@@ -73,7 +75,7 @@ export function PublishScreen() {
           category: cat,
           cityId,
           vehicleId,
-          origin,
+          origin, stops:stops.filter(Boolean),
           dest: target,
           departsAt: date.toISOString(),
           allowsFullVehicle: cat === 'TAXI' && exclusive,
@@ -82,7 +84,7 @@ export function PublishScreen() {
         },
       });
       depart(nextHour());
-      drop(null);
+      via([]);drop(null);
       setAmount('');
       setSeats(1);
       setExclusive(false);
@@ -207,8 +209,15 @@ export function PublishScreen() {
               }
             }}
           />
+          {stops.map((p,i)=><View key={i} style={{gap:6}}>
+            <PlaceField label={'Stop '+(i+1)} value={p} onChange={next=>via(old=>old.map((s,j)=>j===i?next:s))}/>
+            <Button title="Remove stop" onPress={()=>via(old=>old.filter((_,j)=>i!==j))}/>
+          </View>)}
+          {stops.length<5&&<Button title="+ Add pickup or drop-off stop" onPress={()=>via(old=>[...old,null])}/>}
+          {!!stops.length&&<Text style={{color:t.sub}}>Add stops in travel order. The listed seat fare applies to each booking, including shorter journeys.</Text>}
           <PlaceField label="Destination" value={target} onChange={drop} />
           <Text style={{ color: t.text, fontWeight: '700', fontSize: 18 }}>2. Driver and vehicle</Text>
+          {origin&&target&&<RoutePreview points={[origin,...stops.filter((s):s is Place=>!!s),target]}/>}
           {guest?<Button title="Sign in to publish" onPress={()=>promptLogin(true)}/>:<>
           <PersonalInfo ready={ready} />
           <Vehicles
@@ -315,6 +324,7 @@ export function PublishScreen() {
           if(guest)return promptLogin(true);
           if (!complete) return Alert.alert('Save your personal information first');
           if (!vehicleId) return Alert.alert('Submit a photo and select a verified vehicle');
+          if(stops.includes(null))return Alert.alert('Complete or remove empty stops');
           if (!cityId || !origin || !target || (origin.lat === target.lat && origin.lng === target.lng))
             return Alert.alert('Select a service area and two different stops');
           if (departure.getTime() <= Date.now() || departure.getTime() > Date.now() + 90 * 86400000)

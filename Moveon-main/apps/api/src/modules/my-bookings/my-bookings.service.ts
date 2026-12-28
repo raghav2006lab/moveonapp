@@ -3,10 +3,11 @@ import { Pool } from 'pg';
 import { PG_POOL } from '../../db/db.module';
 import { requireUuid } from '../../common/uuid';
 
-const BASE = `SELECT b.id,b.listing_id,l.origin_lat,l.origin_lng,l.dest_lat,l.dest_lng, b.category, b.seats_count, b.full_vehicle, b.booking_status, b.payment_status, b.base_amount, b.cashback_applied, b.payable,
-                    b.pickup_verified_at IS NOT NULL AS boarded, l.origin_name, coalesce(b.new_stop,l.dest_name) as dest_name, l.departs_at, CASE WHEN b.dropped_at IS NOT NULL THEN 'COMPLETED' ELSE l.trip_status END AS trip_status,
+const BASE = `SELECT b.id,b.listing_id,coalesce(p.lat,l.origin_lat) origin_lat,coalesce(p.lng,l.origin_lng) origin_lng,coalesce(d.lat,l.dest_lat) dest_lat,coalesce(d.lng,l.dest_lng) dest_lng, b.category, b.seats_count, b.full_vehicle, b.booking_status, b.payment_status, b.base_amount, b.cashback_applied, b.payable,
+                    b.pickup_verified_at IS NOT NULL AS boarded, coalesce(p.name,l.origin_name) origin_name, coalesce(b.new_stop,d.name,l.dest_name) as dest_name, l.departs_at, CASE WHEN b.dropped_at IS NOT NULL THEN 'COMPLETED' ELSE l.trip_status END AS trip_status,
                     COALESCE(bo.company_name, ou.full_name, 'MoveOn partner') AS owner_name
                FROM bookings b JOIN listings l ON l.id=b.listing_id
+               LEFT JOIN listing_stops p ON p.id=b.boarding_stop LEFT JOIN listing_stops d ON d.id=b.alighting_stop
                LEFT JOIN bus_operators bo ON bo.id=l.operator_id LEFT JOIN users ou ON ou.id=l.publisher_id`;
 
 const summary = (r: any) => ({

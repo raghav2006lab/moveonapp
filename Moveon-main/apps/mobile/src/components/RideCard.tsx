@@ -21,6 +21,7 @@ export function RideCard({ ride, onPress }: { ride: Ride; onPress?: () => void }
         <Text style={{ color: t.text, fontSize: 16, fontWeight: '700', flex: 1 }}>{ride.origin} {'\u2192'} {ride.destination}</Text>
         <Text style={{ color: t.dark?t.primary:m.color, fontWeight: '700' }}>{m.label}</Text>
       </View>
+      {!!(ride.boarding||ride.alighting)&&<Text style={{color:t.primary}}>Via scheduled stop · Original departure time</Text>}
       <Text style={{ color: t.text }}>{formatDeparture(ride.departsAt)}</Text>
       <Text style={{ color: t.sub }}>{seats}{ride.allowsFullVehicle ? ' · Full vehicle available' : ''}</Text>
       {ride.pickupDistanceKm!=null && ride.dropDistanceKm!=null && <Text style={{ color: t.sub }}>Starts {ride.pickupDistanceKm} km from your pickup · ends {ride.dropDistanceKm} km from your drop</Text>}

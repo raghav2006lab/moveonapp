@@ -5,6 +5,7 @@ import type { Place } from '../places';
 /** One search result. Prices are in paise. */
 export interface Ride {
   listingId: string;
+  boarding?:string; alighting?:string;
   category: CategoryKey;
   origin: string;
   destination: string;

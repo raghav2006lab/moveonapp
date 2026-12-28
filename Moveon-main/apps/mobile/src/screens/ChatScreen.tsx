@@ -13,6 +13,8 @@ import {mergeMessages,Message} from '../chat';
 export function ChatScreen({route}:NativeStackScreenProps<RootStackParamList,'Chat'>){
   const {bookingId}=route.params;
   const t=useTheme(), bottom=useSafeAreaInsets().bottom, header=useHeaderHeight();
+  const [seen,setSeen]=useState(0);
+  const checked=useRef(0);
   const [chat,setChat]=useState('');
   const [rows,setRows]=useState<Message[]>([]);
   const [draft,setDraft]=useState('');
@@ -43,6 +45,10 @@ export function ChatScreen({route}:NativeStackScreenProps<RootStackParamList,'Ch
         const base='/chats/'+thread.current;
         const batch=await api<Message[]>(base+'/messages'+(latest.current?'?after='+latest.current:''));
         if(!live)return;
+        if(Date.now()-checked.current>8000){
+          checked.current=Date.now();
+          api<{seenThrough:number}>(base+'/receipt').then(r=>{if(live)setSeen(r.seenThrough)}).catch(()=>{});
+        }
         if(!latest.current)setOlder(batch.length===50);
         if(batch.length){
           latest.current=batch[batch.length-1].id;
@@ -96,7 +102,7 @@ export function ChatScreen({route}:NativeStackScreenProps<RootStackParamList,'Ch
       ListFooterComponent={older?<Pressable onPress={earlier} style={{padding:14}}><Text style={{color:t.primary,textAlign:'center'}}>Load earlier messages</Text></Pressable>:null}
       renderItem={({item:m})=><View style={{alignSelf:m.mine?'flex-end':'flex-start',backgroundColor:m.mine?palette.deepIndigo:t.surface,maxWidth:'84%',borderRadius:18,padding:13,gap:6}}>
         <Text selectable style={{color:m.mine?'white':t.text,fontSize:16}}>{m.body}</Text>
-        <Text style={{color:m.mine?'#E1F4FF':t.sub,fontSize:11}}>{formatDeparture(m.createdAt)}{m.mine?' · Sent':''}</Text>
+        <Text style={{color:m.mine?'#E1F4FF':t.sub,fontSize:11}}>{formatDeparture(m.createdAt)}{m.mine?(m.id<=seen?' · Seen':' · Sent'):''}</Text>
       </View>}/>
     {!!failure&&<Text accessibilityLiveRegion="polite" style={{color:t.text,padding:10}}>{failure}</Text>}
     <View style={{backgroundColor:t.surface,flexDirection:'row',alignItems:'center',padding:12,gap:8,paddingBottom:Math.max(12,bottom)}}>

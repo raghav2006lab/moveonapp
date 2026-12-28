@@ -134,6 +134,12 @@ export class ChatService {
     return rows.map((m) => ({ id: Number(m.id), senderId: m.sender_id, body: m.body, createdAt: m.created_at, clientId: m.client_id, mine: m.sender_id === userId }));
   }
 
+  async receipt(userId:string,convId:string){
+    await this.conv(userId,convId);
+    const r=await this.pool.query('SELECT last_read_message_id FROM conversation_reads WHERE conversation_id=$1 AND user_id<>$2',[convId,userId]);
+    return {seenThrough:Number(r.rows[0]?.last_read_message_id||0)};
+  }
+
   async markRead(userId: string, convId: string, upTo: number) {
     await this.conv(userId, convId);
     if (!Number.isInteger(upTo) || upTo < 1) throw new BadRequestException('upTo must be a message id');

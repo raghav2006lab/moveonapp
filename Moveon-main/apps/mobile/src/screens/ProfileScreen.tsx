@@ -1,3 +1,4 @@
+import {Contacts} from '../components/Updates';
 import React, { useState, useContext } from 'react';
 import { Alert, Linking, ScrollView, View, Text, Pressable } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -88,6 +89,7 @@ export function ProfileScreen() {
       )}
       <Text style={{ fontWeight: '800', color: t.text, fontSize: 20, marginTop: 10 }}>Settings</Text>
       {configured && group('Personal details','user',<PersonalInfo ready={()=>{}}/>)}
+      {configured && group('Emergency contacts','phone',<Contacts/>)}
       {configured && group('Vehicles & documents','truck',<View style={{gap:10}}>
         <Text style={{color:t.sub}}>Choose your vehicle category. Add the registration first, then complete the details, photos and licence.</Text>
         {preview && <Text style={{color:t.sub}}>Test mode · Use sample photos only. The test driver has a simulated licence.</Text>}

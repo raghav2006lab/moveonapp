@@ -1,4 +1,6 @@
-import { CanActivate, ExecutionContext, Injectable, SetMetadata, UnauthorizedException, ForbiddenException, createParamDecorator } from '@nestjs/common';
+import {PG_POOL} from '../../db/db.module';
+import {Pool} from 'pg';
+import { Inject, CanActivate, ExecutionContext, Injectable, SetMetadata, UnauthorizedException, ForbiddenException, createParamDecorator } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { verifyJwt, JwtPayload } from './jwt';
 
@@ -23,12 +25,14 @@ export class JwtAuthGuard implements CanActivate {
 
 @Injectable()
 export class RolesGuard implements CanActivate {
-  constructor(private reflector: Reflector) {}
-  canActivate(ctx: ExecutionContext): boolean {
+  constructor(private reflector: Reflector,@Inject(PG_POOL) private db:Pool) {}
+  async canActivate(ctx: ExecutionContext): Promise<boolean> {
     const needed = this.reflector.getAllAndOverride<string[]>(ROLES_KEY, [ctx.getHandler(), ctx.getClass()]);
     if (!needed?.length) return true;
     const user: JwtPayload = ctx.switchToHttp().getRequest().user;
     if (!user?.roles?.some((r) => needed.includes(r))) throw new ForbiddenException('Insufficient role');
+    const active=await this.db.query("SELECT 1 FROM user_roles WHERE user_id=$1 AND status='VERIFIED' AND role::text=ANY($2::text[]) LIMIT 1",[user.sub,user.roles.filter(r=>needed.includes(r))]);
+    if(!active.rowCount)throw new ForbiddenException('Role no longer active');
     return true;
   }
 }

@@ -76,6 +76,11 @@ export class ListingsService {
     if (typeof dto.cityId !== 'string' || !UUID_RE.test(dto.cityId)) throw new BadRequestException('cityId is required');
     if (!Number.isInteger(dto.pricePerSeat) || dto.pricePerSeat < MIN_PRICE_PER_SEAT_PAISE)
       throw new BadRequestException(`pricePerSeat must be integer paise, at least ₹${(MIN_PRICE_PER_SEAT_PAISE / 100).toFixed(0)}`);
+    if(dto.stops!==undefined && (!Array.isArray(dto.stops)||dto.stops.length>5||
+      dto.stops.some(s=>!validPlace(s)||!s.name.trim()||s.name.length>100)))
+      throw new BadRequestException('Choose up to five valid stops');
+    const points=[dto.origin,...(dto.stops??[]),dto.dest];
+    if(new Set(points.map(p=>p.lat+','+p.lng)).size!==points.length)throw new BadRequestException('Choose distinct stops');
     const departs = new Date(dto.departsAt);
     if (isNaN(+departs) || departs <= new Date() || +departs > Date.now() + 90 * 864e5) throw new BadRequestException('departsAt must be in the future (within 90 days)');
     const distanceKm = km(dto.origin, dto.dest) * ROAD_FACTOR;

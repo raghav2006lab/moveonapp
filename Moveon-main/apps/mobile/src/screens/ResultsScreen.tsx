@@ -3,7 +3,10 @@ import { FlatList, Pressable, ScrollView, Text, View, ActivityIndicator } from '
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { useTheme, palette, categoryMeta } from '../theme';
 import { API_CONFIGURED } from '../config';
-import { ApiError } from '../api/client';
+import {Alert} from 'react-native';
+import {Action} from '../components/RouteActions';
+import {useAuth} from '../auth/AuthContext';
+import { api, ApiError } from '../api/client';
 import { Ride, SortKey, searchRides } from '../api/listings';
 import { RideCard } from '../components/RideCard';
 import { dateIST } from '../format';
@@ -29,6 +32,7 @@ function Chip({ label, on, onPress }: { label: string; on: boolean; onPress: () 
 
 export function ResultsScreen({ navigation, route }: NativeStackScreenProps<RootStackParamList, 'Results'>) {
   const t = useTheme();
+  const {status}=useAuth();
   const { from, to, passengers, category } = route.params;
   const [sort, setSort] = useState<SortKey>(route.params.sort??'best');
   const [day, setDay] = useState<DayKey>(route.params.day==='Today'?'today':route.params.day==='Tomorrow'?'tomorrow':'any');
@@ -84,6 +88,10 @@ export function ResultsScreen({ navigation, route }: NativeStackScreenProps<Root
 
   return (
     <FlatList
+      ListFooterComponent={status==='signedIn'&&!loading&&!error&&!verifiedOnly?<Action label="Watch this route for 7 days" run={async()=>{
+        await api('/ride-requests',{method:'POST',body:{from,to,seats:passengers,category,date:day==='any'?undefined:dateIST(day==='today'?0:1)}});
+        Alert.alert('Search saved','Check Home → Ride updates for available seats within 25 km. No seat is reserved.');
+      }}/>:null}
       style={{ backgroundColor: t.bg }}
       contentContainerStyle={{ padding: 16, gap: 12, flexGrow: 1 }}
       data={rides ?? []}

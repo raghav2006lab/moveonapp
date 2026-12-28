@@ -33,8 +33,15 @@ export class ListingsController {
 export class SearchController {
   constructor(private search: SearchService) {}
 
+  @Post('ride-requests')
+  save(@CurrentUser() u:JwtPayload,@Body() b:any){return this.search.watch(u.sub,b)}
+  @Post('ride-requests/remove')
+  remove(@CurrentUser() u:JwtPayload,@Body() b:any){return this.search.remove(u.sub,b?.id)}
+  @Get('ride-updates')
+  updates(@CurrentUser() u:JwtPayload){return this.search.updates(u.sub)}
+
   @Get('ride-summary')
-  one(@CurrentUser() u:JwtPayload,@Query('id') id:string){return this.search.one(u.sub,id);}
+  one(@CurrentUser() u:JwtPayload,@Query('id') id:string,@Query('boarding') start?:string,@Query('alighting') end?:string){return this.search.one(u.sub,id,start,end);}
   @Get('explore')
   explore(@CurrentUser() u: JwtPayload, @Query() q: Record<string,string>) {
     return this.search.explore(u.sub, q);

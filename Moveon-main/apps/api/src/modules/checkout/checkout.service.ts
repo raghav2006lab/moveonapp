@@ -16,6 +16,7 @@ import { WalletService } from '../wallet/wallet.service';
 
 export interface CreateBookingDto {
   listingId: string;
+  boarding?:string; alighting?:string;
   seats: number;
   seatLabels?: string[]; // required for BUS
   fullVehicle?: boolean;
@@ -61,6 +62,12 @@ export class CheckoutService {
         throw new ConflictException('This journey is no longer bookable');
       if (l.publisher_id === passengerId || l.operator_owner === passengerId) throw new ForbiddenException('You cannot book your own listing');
 
+      if(dto.boarding||dto.alighting){
+        const stops=await c.query('SELECT id,seq,is_boarding,is_dropping FROM listing_stops WHERE listing_id=$1',[l.id]);
+        const start=dto.boarding?stops.rows.find(s=>s.id===dto.boarding&&s.is_boarding)?.seq:0;
+        const end=dto.alighting?stops.rows.find(s=>s.id===dto.alighting&&s.is_dropping)?.seq:32768;
+        if(!(start<end))throw new BadRequestException('Choose valid stops in travel order');
+      }
       if (l.city_id) {
         const cc = await c.query(`SELECT enabled FROM city_categories WHERE city_id=$1 AND category=$2`, [
           l.city_id,
@@ -149,6 +156,10 @@ export class CheckoutService {
         if (seatsBooked.rowCount !== seats) throw new ConflictException('Seat unavailable');
       }
       await c.query("UPDATE bookings SET booking_status='CONFIRMED' WHERE id=$1", [bookingId]);
+      if(dto.boarding||dto.alighting)await c.query('UPDATE bookings SET boarding_stop=$2,alighting_stop=$3 WHERE id=$1',[bookingId,dto.boarding||null,dto.alighting||null]);
+      await c.query(`INSERT INTO notifications(user_id,kind,title,body)
+        VALUES ($1,'BOOKING','Ride confirmed','Your booking is in My Rides.'),
+        ($2,'BOOKING','New passenger','Open My Rides → Published to see the booking.')`,[passengerId,l.publisher_id||l.operator_owner]);
       return { id: bookingId, payable, replay: false };
     });
 

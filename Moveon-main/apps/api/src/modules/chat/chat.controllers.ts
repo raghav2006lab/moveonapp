@@ -15,6 +15,7 @@ export class ChatController {
 
   @Get(':id/messages') messages(@CurrentUser() u: JwtPayload, @Param('id') id: string, @Query() q: Record<string, string>) { return this.c.messages(u.sub, id, q); }
   @Post(':id/messages') send(@CurrentUser() u: JwtPayload, @Param('id') id: string, @Body() b: any) { return this.c.send(u.sub, id, b); }
+  @Get(':id/receipt') receipt(@CurrentUser() u:JwtPayload,@Param('id') id:string){return this.c.receipt(u.sub,id)}
   @Post(':id/read') read(@CurrentUser() u: JwtPayload, @Param('id') id: string, @Body() b: { upTo: number }) { return this.c.markRead(u.sub, id, b?.upTo); }
   @Post(':id/report') report(@CurrentUser() u: JwtPayload, @Param('id') id: string, @Body() b: { details: string }) { return this.c.report(u.sub, id, b?.details); }
   @Sse(':id/stream') stream(@CurrentUser() u: JwtPayload, @Param('id') id: string): Promise<Observable<MessageEvent>> { return this.c.stream(u.sub, id); }

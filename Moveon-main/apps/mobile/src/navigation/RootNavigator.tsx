@@ -39,7 +39,7 @@ function Tabs() {
       <Tab.Screen name="Home" component={HomeScreen} />
       <Tab.Screen name="Explore" component={ExploreScreen} />
       <Tab.Screen name="Publish" component={PublishScreen} />
-      <Tab.Screen name="Bookings" component={BookingsScreen} options={{tabBarBadge:unread||undefined}} />
+      <Tab.Screen name="Bookings" component={BookingsScreen} options={{tabBarLabel:'My Rides',tabBarBadge:unread||undefined}} />
       <Tab.Screen name="Profile" component={ProfileScreen} />
     </Tab.Navigator>
   );

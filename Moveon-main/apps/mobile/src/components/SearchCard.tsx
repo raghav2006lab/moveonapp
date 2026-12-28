@@ -1,3 +1,5 @@
+import {api} from '../api/client';
+import {RoutePreview} from './RoutePreview';
 import Feather from '@expo/vector-icons/Feather';
 import { MapPin } from './MapPin';
 import { API_CONFIGURED } from '../config';
@@ -25,15 +27,17 @@ export function PlaceField({
       return;
     }
     let alive = true;
-    placeProvider
-      .search(text)
+    const timer=setTimeout(()=>Promise.all([placeProvider.search(text),
+      API_CONFIGURED&&text.trim().length>=3?api<Place[]>('/map/suggest',{method:'POST',body:{text}}).catch(()=>[]):Promise.resolve([])])
+      .then(([local,remote])=>Array.from(new Map([...local,...remote].map(p=>[p.name,p])).values()))
       .then((r) => {
         if (alive) setOptions(r.slice(0, 5));
       })
       .catch(() => {
         if (alive) setOptions([]);
-      });
+      }),350);
     return () => {
+      clearTimeout(timer);
       alive = false;
     };
   }, [text, value]);
@@ -142,8 +146,9 @@ export function SearchCard({
           <Text style={{ fontWeight: '600', color: from && to ? t.primary : t.sub }}>Swap</Text>
         </Pressable>
       </View>
-      <PlaceField label="Pickup city" value={from} onChange={setFrom} />
-      <PlaceField label="Destination city" value={to} onChange={setTo} />
+      <PlaceField label="Pickup city or address" value={from} onChange={setFrom} />
+      <PlaceField label="Destination city or address" value={to} onChange={setTo} />
+      {from && to && ready && <RoutePreview points={[from,to]}/>}
       {from && to && !ready && <Text style={{ color: t.danger }}>Choose a different destination.</Text>}
       <View style={s.row}>
         <Text style={{ color: t.sub }}>Seats needed</Text>

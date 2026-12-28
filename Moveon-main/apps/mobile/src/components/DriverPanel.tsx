@@ -12,7 +12,7 @@ import { useTheme } from '../theme';
 import { TripTools } from './TripTools';
 import { formatDeparture } from '../format';
 
-type Passenger = { id: string; name: string; seats: number; boarded: boolean };
+type Passenger = { pickup:string;drop:string; id: string; name: string; seats: number; boarded: boolean };
 type Ride = { id: string; origin: string; destination: string; departsAt: string; passengers: Passenger[] };
 const post = <T,>(path: string, body?: unknown) => api<T>(path, { method: 'POST', body });
 const message = (e: unknown) => (e instanceof Error ? e.message : 'Please retry');
@@ -61,6 +61,7 @@ function Rider({ person, reload }: { person: Passenger; reload: () => void }) {
           <Button title="Verify PIN and start ride" disabled={busy || !/^\d{4}$/.test(code)} onPress={submit} />
         </>
       )}
+      <Text style={{color:t.text}}>{person.pickup} → {person.drop}</Text>
       <Button title="Message passenger" onPress={()=>nav.navigate('Chat',{bookingId:person.id})}/>
       <Button title={tools ? 'Hide trip tools' : 'Trip tools'} onPress={() => show(!tools)} />
       {tools && <TripTools driver id={person.id} boarded={person.boarded} />}

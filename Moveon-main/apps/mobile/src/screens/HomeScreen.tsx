@@ -1,3 +1,4 @@
+import {Updates} from '../components/Updates';
 import React, { useState } from 'react';
 import { View, Text, Pressable, ScrollView } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -60,6 +61,7 @@ export function HomeScreen() {
         ))}
       </ScrollView>
       <SearchCard onSearch={(q) => nav.navigate('Results', { ...q, category })} />
+      <Updates/>
       <Pressable
         accessibilityRole="button"
         onPress={() => nav.navigate('Assistant')}
