@@ -65,7 +65,7 @@ export function TripTools({ id, boarded, driver = false }: { id: string; boarded
 }
 
 function VehicleMap({lat,lng}:{lat:number;lng:number}){
- const ref=React.useRef<WebView>(null);
+ const ref=React.useRef<WebView<{}>>(null);
  const source=React.useMemo(()=>({baseUrl:API_URL+'/map/',html:`<!doctype html>
  <meta name="viewport" content="width=device-width,initial-scale=1">
  <link rel="stylesheet" href="leaflet.css"><style>body,html,#map{height:100%;margin:0}</style>
@@ -84,7 +84,7 @@ function VehicleMap({lat,lng}:{lat:number;lng:number}){
  },[lat,lng]);
  React.useEffect(move,[move]);
  return <View style={{height:240,borderRadius:14,overflow:'hidden'}}>
-  <WebView source={source} ref={ref} onLoadEnd={move} originWhitelist={['*']} scrollEnabled={false}
+  <WebView<{}> source={source} ref={ref} onLoadEnd={move} originWhitelist={['*']} scrollEnabled={false}
    onShouldStartLoadWithRequest={r=>r.url==='about:blank'||r.url===API_URL+'/map/'}/>
  </View>
 }
