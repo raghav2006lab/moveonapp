@@ -217,7 +217,7 @@ export function PublishScreen() {
           {!!stops.length&&<Text style={{color:t.sub}}>Add stops in travel order. The listed seat fare applies to each booking, including shorter journeys.</Text>}
           <PlaceField label="Destination" value={target} onChange={drop} />
           <Text style={{ color: t.text, fontWeight: '700', fontSize: 18 }}>2. Driver and vehicle</Text>
-          {origin&&target&&<RoutePreview points={[origin,...stops.filter((s):s is Place=>!!s),target]}/>}
+          {origin&&target&&!stops.includes(null)&&<RoutePreview points={[origin,...stops.filter((s):s is Place=>!!s),target]}/>}
           {guest?<Button title="Sign in to publish" onPress={()=>promptLogin(true)}/>:<>
           <PersonalInfo ready={ready} />
           <Vehicles
@@ -327,14 +327,15 @@ export function PublishScreen() {
           if(stops.includes(null))return Alert.alert('Complete or remove empty stops');
           if (!cityId || !origin || !target || (origin.lat === target.lat && origin.lng === target.lng))
             return Alert.alert('Select a service area and two different stops');
+          const itinerary = [origin, ...stops.filter((s):s is Place=>!!s), target];
+          if(new Set(itinerary.map(p=>p.lat+','+p.lng)).size!==itinerary.length)
+            return Alert.alert('Each stop must be different. Check your route before publishing.');
           if (departure.getTime() <= Date.now() || departure.getTime() > Date.now() + 90 * 86400000)
             return Alert.alert('Choose a future departure within 90 days.');
           if (!preview) return Alert.alert('Enter a valid fare with up to two decimal places.');
           Alert.alert(
             'Publish journey?',
-            origin.name +
-              ' → ' +
-              target.name +
+            itinerary.map(p=>p.name).join(' → ') +
               '\n' +
               formatDeparture(departure.toISOString()) +
               ' IST\n' +
