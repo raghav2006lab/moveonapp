@@ -18,3 +18,9 @@ Estimates use straight-line kilometres times 1.25, ₹30 plus ₹12/km (minimum 
 The test driver needs a verified unexpired licence and verified UAT-CAR. These are synthetic preview records. The test dashboard uses integer paise and keeps cumulative totals plus 30 recent entries in the existing instant_trial state. Completing a trip simulates collecting the full fare in cash. Commission defaults to 10% and accrues as due. Simulating settlement clears the due amount without reducing earnings again. A simulated pass deducts its cost from net earnings once and waives fees for rides accepted before expiry. Day, week and month mean 1, 7 and 30 days. No external payments or automatic renewals.
 
 A verified ADMIN can edit defaults in Commissions → Instant ride pricing against the preview API. The two preview phones have no admin privileges by default. Do not grant these automatically. New pricing applies to new requests only. Scheduled non-bus checkout retains its existing 5% rate.
+
+## Vehicle and reward trial
+
+Use the two test phones only. The driver can edit test profile details and check the synthetic licence and vehicle. Never submit real KYC documents. Choose the vehicle while offline, then go online. The passenger must request the same mode within 5 km. Auto and Bike simulate 75% and 55% of the Cab quote using the same approved test car. The offer countdown uses the remaining request time. Local alerts depend on foreground polling, notification permissions and device settings.
+
+Enter TRIAL20 before the first ride to unlock ₹20 on completion for the passenger's next ride. The optional ₹20 welcome discount is consumed on completion. Commission uses discounted cash received. These credits are independent of real referral balances. Submit a single passenger review within the 60-second completion window before requesting another trip.

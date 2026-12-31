@@ -1,0 +1,48 @@
+name: MoveOn dual Android preview
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/moveon-dual-preview.yml']
+permissions:
+  contents: read
+jobs:
+  preview:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: [passenger, driver]
+    env:
+      EXPO_PUBLIC_API_URL: https://moveon-api-1ihc.onrender.com
+      EXPO_PUBLIC_APP_VARIANT: ${{ matrix.variant }}
+      EXPO_PUBLIC_RAZORPAY_LIVE: 'false'
+      NODE_ENV: production
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Install preview dependencies
+        working-directory: Moveon-main
+        run: npm install --include=dev --legacy-peer-deps --no-audit --no-fund
+      - name: Build Android preview with Expo development signing key
+        working-directory: Moveon-main/apps/mobile
+        run: |
+          npx --no-install expo prebuild --platform android --no-install --clean
+          cd android
+          bash gradlew :app:assembleRelease -PreactNativeArchitectures=arm64-v8a,armeabi-v7a --no-daemon --max-workers=2
+          cp app/build/outputs/apk/release/app-release.apk "$GITHUB_WORKSPACE/MoveOn-$EXPO_PUBLIC_APP_VARIANT.apk"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MoveOn-${{ matrix.variant }}
+          path: MoveOn-*.apk
+          retention-days: 5
+          if-no-files-found: error

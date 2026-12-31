@@ -1,3 +1,7 @@
+import {Compare,Countdown,Rating,DriverSetup,Mode,modes,Review} from './TrialOptions';
+import * as Notifications from 'expo-notifications';
+import {Vibration} from 'react-native';
+import {Choice} from './components/Controls';
 import {TrialEarnings, Ledger} from './TrialEarnings';
 import {LiveDriverMap} from './LiveDriverMap';
 import React, {useEffect, useRef, useState} from 'react';
@@ -22,8 +26,8 @@ const labels = {
   cancelled:'Request cancelled'
 };
 type Snapshot = {
-  wallet?:Ledger; verified?:boolean; online:boolean; minutes?:number; position?:Point;
-  trip?:{percent?:number;fare:number;id:string;phase:keyof typeof labels;from:Place;to:Place;pin?:string};
+  rewards?:{rides?:number;invited?:boolean;credit?:number}; reviews?:Review[]; wallet?:Ledger; verified?:boolean; online:boolean; minutes?:number; position?:Point;
+  trip?:{review?:Review;vehicle:Mode;discount:number;remaining:number;percent?:number;fare:number;id:string;phase:keyof typeof labels;from:Place;to:Place;pin?:string};
 };
 
 export function DriverGate() {
@@ -61,11 +65,27 @@ function Panel({driver}:{driver:boolean}) {
   const [from,pick]=useState<Place|null>(null),[to,drop]=useState<Place|null>(null);
   const [pin,enter]=useState(''),[error,report]=useState(''),[busy,wait]=useState(false);
   const [sharing,share]=useState(false);
+  const [vehicle,choose]=useState<Mode>('Cab'),[setup,expand]=useState(false);
+  const [code,invite]=useState('');
   const seq=useRef(0);
   const trip=state?.trip, phase=trip?.phase;
   const matched=phase==='accepted'||phase==='riding';
   const idle=!trip||phase==='completed'||phase==='cancelled';
   const destination=phase==='riding'?trip?.to:trip?.from;
+  const notified=useRef('');
+  const gpsMode=matched && trip?trip.vehicle:vehicle;
+  useEffect(()=>{
+    if(!trip) return;
+    const key=trip.id+trip.phase;
+    if(notified.current===key) return;
+    notified.current=key;
+    if(driver && trip.phase==='waiting' || !driver && trip.phase==='accepted'){
+      Vibration.vibrate(300);
+      void Notifications.getPermissionsAsync().then(p=>p.granted?
+        Notifications.scheduleNotificationAsync({content:{title:'MoveOn · Test ride',
+          body:driver?'Nearby pickup request':'Your driver accepted',sound:'default'},trigger:null}):undefined).catch(()=>{});
+    }
+  },[trip?.id,phase,driver]);
   const style={color:t.text,fontSize:16};
 
   async function send(action:string,extra:object={}) {
@@ -89,6 +109,7 @@ function Panel({driver}:{driver:boolean}) {
         if(!(await Location.requestForegroundPermissionsAsync()).granted){
           report('Allow location to go online.'); return;
         }
+        await Notifications.requestPermissionsAsync().catch(()=>{});
         share(true);
       } else {
         if(action==='offline') share(false);
@@ -106,7 +127,7 @@ function Panel({driver}:{driver:boolean}) {
           try {
             const {coords}=await Location.getCurrentPositionAsync({accuracy:Location.Accuracy.Balanced});
             if(active && !locked.current && AppState.currentState==='active')
-              await send('location',{position:{lat:coords.latitude,lng:coords.longitude}});
+              await send('location',{vehicle:gpsMode,position:{lat:coords.latitude,lng:coords.longitude}});
           } catch {
             if(active){share(false);report('Location unavailable. Check GPS and go online again.');}
           }
@@ -116,7 +137,7 @@ function Panel({driver}:{driver:boolean}) {
     }
     void sync();
     return ()=>{active=false;clearTimeout(timer);};
-  },[sharing]);
+  },[sharing,gpsMode]);
   const button=(title:string,action:string,disabled=false)=>
     <Button title={title} disabled={busy||disabled} onPress={()=>act(action)}/>;
   const map=(title:string,p:Point)=><Button title={title}
@@ -126,18 +147,25 @@ function Panel({driver}:{driver:boolean}) {
     {!!error && <Text accessibilityRole="alert" style={style}>{error}</Text>}
     {!state && button('Refresh ride status','status')}
     {driver && <>
+      <Button title={setup?'Close profile':'Driver profile and verification'} onPress={()=>expand(!setup)}/>
+      {setup && <DriverSetup verified={!!state?.verified}/>}
+      {!sharing && !matched && <View style={{flexDirection:'row',gap:6}}>{modes.map(m=>
+        <Choice key={m} text={m} on={vehicle===m} press={()=>choose(m)}/>)}</View>}
+      <Text style={style}>Test vehicle · {gpsMode} · Invite code TRIAL20</Text>
       <Text style={style}>{sharing?(state?.online?'Online · Keep this screen open':'Getting location…'):'Offline · Only share GPS while this screen is open'}</Text>
       {sharing ? !matched && button('Go offline','offline') : button('Go online and share location','online')}
     </>}
     {trip && <>
       <Text style={{...style,fontWeight:'800'}}>{driver && phase==='waiting'?'New pickup request':labels[trip.phase]}</Text>
-      <Text style={style}>{trip.from.name} → {trip.to.name}</Text>
-      <Text style={style}>Estimated fare · ₹{trip.fare} · Test only</Text>
+      {phase==='waiting' && <Countdown key={trip.id} seconds={trip.remaining}/>}
+      <Text style={style}>{trip.vehicle} · {trip.from.name} → {trip.to.name}</Text>
+      <Text style={style}>Test fare · ₹{trip.fare-trip.discount} {trip.discount?`(₹${trip.discount} saved)`:''}</Text>
       {matched && state?.position && destination && <>
         <Text style={style}>Approx. {state.minutes} min to {phase==='riding'?'drop':'pickup'} · excludes traffic</Text>
         <LiveDriverMap position={state.position} target={destination}/>
       </>}
       {driver && matched && <Text style={style}>Locked commission · {trip.percent}%</Text>}
+      {!driver && phase==='completed' && (trip.review?<Text style={style}>Rated {trip.review.stars}/5</Text>:<Rating key={trip.id} act={act} busy={busy}/>)}
       {trip.pin && <Text style={style}>Start PIN · {trip.pin} — share only at pickup</Text>}
       {!driver && matched && (state?.position ? map('View latest driver location',state.position)
         : <Text style={style}>Waiting for driver GPS…</Text>)}
@@ -152,13 +180,19 @@ function Panel({driver}:{driver:boolean}) {
       {driver && phase==='riding' && button('Complete · simulate cash received','finish')}
       {!idle && phase!=='riding' && button(driver&&phase==='waiting'?'Decline':'Cancel ride','cancel')}
     </>}
+    {driver && !!state?.reviews?.length && <Text style={style}>Latest rating · {state.reviews[0].stars}/5 {state.reviews[0].comment}</Text>}
     {driver && state?.wallet && <TrialEarnings wallet={state.wallet} verified={!!state.verified} busy={busy} act={act}/>}
     {!driver && state && idle && <>
       <Text style={style}>{state.online?'Test driver online':'Driver offline · requests expire after 2 minutes'}</Text>
       <PlaceField label="Pickup" value={from} onChange={pick}/>
       <PlaceField label="Drop" value={to} onChange={drop}/>
       {from && to && <RoutePreview points={[from,to]}/>}
-      {button('Request test ride','request',!from||!to)}
+      {!state.rewards?.rides && !state.rewards?.invited && <>
+        <TextInput placeholder="Driver invite code" placeholderTextColor={t.sub} style={style} value={code} onChangeText={invite}/>
+        <Button title="Apply invite · ₹20 after first ride" disabled={!code||busy} onPress={()=>act('invite',{code:code.trim().toUpperCase()})}/>
+      </>}
+      {state.rewards?.invited && <Text style={style}>{state.rewards.rides?'Test credit ₹'+(state.rewards.credit||0):'Invite applied'}</Text>}
+      {from && to && <Compare key={JSON.stringify([from,to,state.rewards])} from={from} to={to} act={act} busy={busy}/>}
     </>}
   </View>;
 }
