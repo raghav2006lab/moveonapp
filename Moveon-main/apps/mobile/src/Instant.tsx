@@ -1,9 +1,11 @@
+import {DriverHome,Profile} from './DriverHome';
+import {Pressable} from 'react-native';
 import {DriverOnboarding} from './DriverOnboarding';
 import {enableAlerts,disableAlerts,alertsOn} from './alerts';
 import {RideTools,SavedTrips,Extras,Saved} from './TripExtras';
 import {Alert} from 'react-native';
 import {gpsEnabled,startGPS,stopGPS} from './tripLocation';
-import {Compare,Countdown,Rating,DriverSetup,Mode,modes,Review} from './TrialOptions';
+import {Compare,Countdown,Rating,Mode,Review} from './TrialOptions';
 import * as Notifications from 'expo-notifications';
 import {Vibration} from 'react-native';
 import {Choice} from './components/Controls';
@@ -49,6 +51,7 @@ export function DriverGate() {
   },[status,retry]);
   const t=useTheme();
   if(status==='signedIn' && mode==='applications')return <DriverOnboarding/>;
+  if(status==='signedIn'&&mode==='ride-preview')return <DriverHome>{(profile,edit,simulated)=><Panel driver profile={profile} edit={edit} simulated={simulated}/>}</DriverHome>;
   if(configured && status==='signedOut') return <LoginScreen/>;
   return <SafeAreaView style={{flex:1,backgroundColor:t.bg}}>
     <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{padding:20,gap:16}}>
@@ -56,10 +59,10 @@ export function DriverGate() {
       <Text style={{color:t.text}}>{mode==='ride-preview'?'Test rides only · No real payments or emergency services':'Driver access'}</Text>
       {!configured ? <Text style={{color:t.text}}>Set the preview API address to sign in.</Text>
         : status==='signedIn' ? <>
-          {mode==='ride-preview'?<Panel driver/>:<>
+          <>
             <Text style={{color:t.text}}>{mode?'Driver applications are unavailable on this server.':'Connecting…'}</Text>
             <Button title="Retry" onPress={()=>reload(retry+1)}/>
-          </>}
+          </>
           <Button title="Sign out" onPress={signOut}/>
         </> : <Text style={{color:t.text}}>Restoring session…</Text>}
     </ScrollView>
@@ -78,13 +81,16 @@ export function InstantEntry() {
   </View>;
 }
 
-function Panel({driver}:{driver:boolean}) {
+function Panel({driver,profile,edit,simulated}:{driver:boolean;profile?:Profile;edit?:()=>void;simulated?:boolean}) {
+  const {signOut}=useAuth();
+  const [page,open]=useState('Drive');
+  const [here,locate]=useState<Point>();
   const t=useTheme();
   const [state,set]=useState<Snapshot>();
   const [from,pick]=useState<Place|null>(null),[to,drop]=useState<Place|null>(null);
   const [pin,enter]=useState(''),[error,report]=useState(''),[busy,wait]=useState(false);
   const [sharing,share]=useState(false);
-  const [vehicle,choose]=useState<Mode>('Cab'),[setup,expand]=useState(false);
+  const vehicle=profile?.vehicle??'Cab';
   const [code,invite]=useState('');
   const [background,track]=useState(false);
   const [push,enabled]=useState(false);
@@ -93,6 +99,7 @@ function Panel({driver}:{driver:boolean}) {
   const trip=state?.trip, phase=trip?.phase;
   const matched=phase==='accepted'||phase==='riding';
   const idle=!trip||phase==='completed'||phase==='cancelled';
+  useEffect(()=>{if(driver&&!idle)open('Drive');},[driver,idle]);
   const destination=phase==='riding'?trip?.to:trip?.from;
   const current=useRef<string|undefined>();
   current.current=matched?trip?.id:undefined;
@@ -135,12 +142,13 @@ function Panel({driver}:{driver:boolean}) {
       const next=await api<Snapshot>('/instant',{method:'POST',
         body:{role:driver?'driver':'passenger',action,...extra}});
       if(n===seq.current){
+        if(action==='location'){locate((extra as {position:Point}).position);}
         set(next);
         if(next.link && next.link.startsWith('https://payments-test.cashfree.com/'))
           await Linking.openURL(next.link);
       }
     } catch(e) {
-      if(n===seq.current) {report((e as Error).message);set(old=>old && {...old,position:undefined,minutes:undefined});}
+      if(n===seq.current) {if(action==="location")share(false);report((e as Error).message);set(old=>old && {...old,position:undefined,minutes:undefined});}
     }
   }
   const locked=useRef(false);
@@ -151,16 +159,17 @@ function Panel({driver}:{driver:boolean}) {
     report('');
     try {
       if(action==='online'){
-        if(!(await Location.requestForegroundPermissionsAsync()).granted){
+        if(!(await Location.getForegroundPermissionsAsync()).granted&&!(await Location.requestForegroundPermissionsAsync()).granted){
           report('Allow location to go online.'); return;
         }
-        await Notifications.requestPermissionsAsync().catch(()=>{});
+        if(!await Location.hasServicesEnabledAsync()){report('Turn on GPS and try again.');return;}
+        locate(undefined);
         share(true);
       } else {
         if(action==='offline') share(false);
         await send(action,{...extra,id:trip?.id,...(action==='request'||action==='schedule'?{from,to}:{}),...(action==='start'?{pin}:{})});
       }
-    } finally {locked.current=false;wait(false);}
+    } catch(e){report((e as Error).message);} finally {locked.current=false;wait(false);}
   }
   useEffect(()=>{enter('');},[trip?.id,phase]);
   useEffect(()=>{
@@ -170,7 +179,8 @@ function Panel({driver}:{driver:boolean}) {
       if(!locked.current && AppState.currentState==='active'){
         if(sharing){
           try {
-            const {coords}=await Location.getCurrentPositionAsync({accuracy:Location.Accuracy.Balanced});
+            const {coords}=await Promise.race([Location.getCurrentPositionAsync({accuracy:Location.Accuracy.Balanced}),
+              new Promise<never>((_,reject)=>setTimeout(reject,15000))]);
             if(active && !locked.current && AppState.currentState==='active')
               await send('location',{vehicle:gpsMode,position:{lat:coords.latitude,lng:coords.longitude}});
           } catch {
@@ -192,21 +202,46 @@ function Panel({driver}:{driver:boolean}) {
     {!!error && <Text accessibilityRole="alert" style={style}>{error}</Text>}
     {state?.paused && <Text style={style}>New rides paused by the test administrator</Text>}
     {!!state?.testFees && <Text style={style}>Recent simulated cancellation fees · ₹{state.testFees}</Text>}
-    <Choice text={push?'Disable push alerts':'Enable push alerts'} on={push} press={async()=>{
+    {driver&&profile&&<>
+      <View style={{flexDirection:'row',justifyContent:'space-between',alignItems:'center'}}>
+        <Text style={{color:t.primary,fontSize:21,fontWeight:'800'}}>MoveOn Driver</Text>
+        <Text style={{backgroundColor:'#102842',color:'white',padding:11,borderRadius:22,fontWeight:'800'}}>₹{((state?.wallet?.gross??0)/100).toFixed(2)}</Text>
+      </View>
+      {idle&&<View style={{flexDirection:'row',backgroundColor:t.bg,borderRadius:16,padding:4}}>
+        {['Drive','Earnings','Account'].map(item=><Pressable key={item} accessibilityRole="tab" accessibilityState={{selected:item===page}}
+          onPress={()=>open(item)} style={{flex:1,alignItems:'center',paddingVertical:12,borderRadius:12,backgroundColor:item===page?t.primary:t.bg}}>
+          <Text style={{fontWeight:'700',color:item===page?'white':t.sub}}>{item}</Text></Pressable>)}
+      </View>}
+      {page==='Drive'&&<>
+        {idle&&<><LiveDriverMap position={here}/>{!here&&<Text style={{color:t.sub}}>Chandigarh preview · GPS pin appears after GO</Text>}</>}
+        <Text style={{color:sharing&&here&&state?.online?t.success:t.text,fontSize:22,fontWeight:'800'}}>
+          {background?'Trip GPS active':!sharing?'You’re offline':!here?'Finding your location…':state?.online?'You’re online':'Reconnecting…'}
+        </Text>
+        {idle&&<Text style={style}>{profile.colour} {profile.model} · {profile.vehicle} · {profile.plate}</Text>}
+        {!sharing?<Pressable accessibilityRole="button" accessibilityLabel="Go online and share location" disabled={busy||!state?.verified||state.paused&&!matched}
+          onPress={()=>act('online')} style={{alignSelf:'center',backgroundColor:state?.verified?t.primary:t.sub,width:86,height:86,borderRadius:43,justifyContent:'center',alignItems:'center',borderWidth:5,borderColor:t.soft}}>
+          <Text style={{color:'white',fontSize:25,fontWeight:'900'}}>GO</Text></Pressable>:idle&&button('Go offline','offline')}
+        {state&&!state.verified&&<Text style={style}>Your test licence or vehicle needs approval.</Text>}
+        {idle&&<Text style={{color:t.sub,textAlign:'center'}}>{sharing?'Keep Driver open for nearby requests.':'Tap GO to share GPS while using Driver.'}</Text>}
+      </>}
+      {page==='Account'&&<>
+        <Text style={{...style,fontSize:23,fontWeight:'800'}}>{profile.name}</Text>
+        <Text style={style}>{profile.city} · {profile.vehicle} · {profile.plate}</Text>
+        <Text style={style}>{profile.colour} {profile.model}</Text>
+        <Text style={{color:t.sub}}>Test documents · Simulated    /    Invite TRIAL20</Text>
+        {sharing?<Button title="Go offline to edit or sign out" onPress={()=>act('offline')}/>:<>
+          <Button title="Edit driver details" onPress={()=>edit?.()}/>
+          <Button title="Sign out" onPress={signOut}/>
+        </>}
+      </>}
+      <Text style={{color:t.sub,fontSize:12}}>Test rides only · No real payments or emergency services</Text>
+    </>}
+    {(!driver||page==='Account'&&!simulated)&&<Choice text={push?'Disable push alerts':'Enable push alerts'} on={push} press={async()=>{
       try{if(push)await disableAlerts();else await enableAlerts();enabled(!push);}
       catch(e){report((e as Error).message);}
-    }}/>
+    }}/>}
     {!state && button('Refresh ride status','status')}
-    {driver && <>
-      <Button title={setup?'Close profile':'Driver profile and verification'} onPress={()=>expand(!setup)}/>
-      {setup && <DriverSetup verified={!!state?.verified}/>}
-      {!sharing && !matched && <View style={{flexDirection:'row',gap:6}}>{modes.map(m=>
-        <Choice key={m} text={m} on={vehicle===m} press={()=>choose(m)}/>)}</View>}
-      <Text style={style}>Test vehicle · {gpsMode} · Invite code TRIAL20</Text>
-      <Text style={style}>{background?'Trip GPS enabled in background':sharing?(state?.online?'Online · Keep this screen open':'Getting location…'):'Offline · Only share GPS while this screen is open'}</Text>
-      {sharing ? !matched && button('Go offline','offline') : button('Go online and share location','online')}
-    </>}
-    {trip && <>
+    {page==='Drive'&&trip && <>
       <Text style={{...style,fontWeight:'800'}}>{driver && phase==='waiting'?'New pickup request':labels[trip.phase]}</Text>
       {phase==='waiting' && <Text style={style}>Search radius · {trip.radius} km</Text>}
       {phase==='waiting' && <Countdown key={trip.id} seconds={trip.remaining}/>}
@@ -254,8 +289,8 @@ function Panel({driver}:{driver:boolean}) {
         trip.cancelFee?'Simulated cancellation fee ₹'+trip.cancelFee:'No fee now. A ₹25 test fee applies after two minutes unless a test SOS was raised.',
         [{text:'Keep ride',style:'cancel'},{text:'Cancel ride',onPress:()=>act('cancel',{confirmFee:trip.cancelFee||0})}])}/>}
     </>}
-    {driver && !!state?.reviews?.length && <Text style={style}>Latest rating · {state.reviews[0].stars}/5 {state.reviews[0].comment}</Text>}
-    {driver && state?.wallet && <TrialEarnings wallet={state.wallet} verified={!!state.verified} busy={busy} act={act}/>}
+    {driver && page==="Account" && !!state?.reviews?.length && <Text style={style}>Latest rating · {state.reviews[0].stars}/5 {state.reviews[0].comment}</Text>}
+    {driver && page==="Earnings" && state?.wallet && <TrialEarnings wallet={state.wallet} verified={!!state.verified} busy={busy} act={act}/>}
     {!driver && state && idle && <>
       <Text style={style}>{state.online?'Test driver online':'Driver offline · requests expire after 2 minutes'}</Text>
       <SavedTrips state={state} drop={drop} act={act} busy={busy}/>

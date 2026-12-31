@@ -594,3 +594,35 @@ test('synthetic fleet: scheduled offer, notification, handoff, payment verificat
   assert.equal((await call('driver','status')).reviews,undefined);
   assert.equal((await call('driver','status')).wallet.count,0);
 });
+
+test('preview driver setup survives sign-in and isolates the same phone passenger',async t=>{
+  const {api,accounts,phones,codes,sql,app}=await setup(t,true);
+  const phone=phones.passenger;
+  async function login(){
+    await api(null,'auth/otp/request',{phone});
+    accounts.passenger=await api(null,'auth/otp/verify',{phone,code:codes.get(phone)});
+  }
+  await login();
+  const path='instant/driver-profile';
+  const form={name:'Test driver',city:'Chandigarh',vehicle:'Cab',plate:'DEMO-01',model:'Sedan',colour:'Blue'};
+  assert.equal((await api('passenger',path)).profile,null);
+  await api('passenger',path,form,400);
+  const save=()=>api('passenger',path,{...form,simulateDocuments:true});
+  await save();
+  await sql("UPDATE otp_codes SET created_at=now()-interval '5 minutes'");
+  await login();
+  assert.deepEqual((await api('passenger',path)).profile,form);
+  const drive=(action,extra={})=>api('passenger','instant',{role:'driver',action,...extra});
+  const position={lat:30.75,lng:76.76};
+  await drive('location',{position,vehicle:'Cab'});
+  await app.get(load('trial-worker').TrialWorker).tick();
+  const {trip}=await api('passenger','instant',{role:'passenger',action:'request',from:{...position,name:'Gate'},to:{lat:30.72,lng:76.78,name:'Station'}});
+  const id=trip.id;
+  assert.equal((await drive('status')).trip.id,id);
+  assert.equal((await drive('accept',{id})).trip.pin,undefined);
+  await api('passenger',path,{...form,simulateDocuments:true},400);
+  const rider=await api('passenger','instant',{role:'passenger',action:'status'});
+  assert.equal(rider.wallet,undefined);
+  await drive('start',{id,pin:rider.trip.pin});
+  assert.equal((await drive('finish',{id})).wallet.gross,trip.fare*100);
+});

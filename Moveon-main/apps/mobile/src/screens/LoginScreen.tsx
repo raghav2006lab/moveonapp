@@ -130,7 +130,7 @@ export function LoginScreen() {
           {step === 'phone'
             ? googleToken
               ? 'One last step. Verify your phone once for rides. Google fills missing profile details.'
-              : 'Sign up or sign in with your mobile number.'
+              : driver ? 'Verify your mobile number. Your driver profile will be here when you return.' : 'Sign up or sign in with your mobile number.'
             : `Enter the 6-digit code sent to ${phone}.`}
         </Text>
 

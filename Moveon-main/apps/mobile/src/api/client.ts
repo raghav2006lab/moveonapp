@@ -25,6 +25,7 @@ function messageFrom(body: unknown, fallback: string): string {
 export async function api<T>(path: string, opts: { method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'; body?: unknown } = {}): Promise<T> {
   if (!API_CONFIGURED) throw new ApiError(0, 'The app is not connected to a server yet.');
   if(!token && /^\/(explore|search|listings\/options)(\?|$)/.test(path)) path='/browse'+path;
+  const sessionToken=token;
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), TIMEOUT_MS);
   let res: Response;
@@ -43,7 +44,7 @@ export async function api<T>(path: string, opts: { method?: 'GET' | 'POST' | 'PU
   let data: unknown = null;
   try { data = await res.json(); } catch { /* empty or non-JSON body */ }
   if (!res.ok) {
-    if (res.status === 401 && token && onUnauthorized) onUnauthorized();
+    if (res.status === 401 && token && token===sessionToken && onUnauthorized) onUnauthorized();
     const fallback = res.status === 429 ? 'Too many tries. Please wait a bit.' : res.status >= 500 ? 'Something went wrong on our side. Please try again.' : 'Request failed.';
     throw new ApiError(res.status, messageFrom(data, fallback));
   }

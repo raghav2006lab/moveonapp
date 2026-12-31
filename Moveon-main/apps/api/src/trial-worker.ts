@@ -56,9 +56,11 @@ export class TrialWorker implements OnModuleInit,OnModuleDestroy {
         const rider=users.rows.find(r=>r.phone===passenger);
         if(!rider)return [];
         const ids=new Set(users.rows.map(r=>r.id));
+        const virtual='sim:'+rider.id;
+        if(state.driverProfiles?.[virtual])ids.add(virtual);
         for(const id of Object.keys(state.drivers??{}))if(!ids.has(id))delete state.drivers[id];
         const pending=notices(new TrialDispatch(state),Date.now(),rider.id)
-          .filter(e=>access && ids.has(e.recipient) && !state.sent?.includes(e.key));
+          .filter(e=>access && e.recipient!==virtual && ids.has(e.recipient) && !state.sent?.includes(e.key));
         if(pending.length)state.sent=[...pending.map(e=>e.key),...(state.sent??[])].slice(0,80);
         if(before!==JSON.stringify(state))await c.query('UPDATE instant_trial SET state=$1::jsonb WHERE id=1',[JSON.stringify(state)]);
         return pending;

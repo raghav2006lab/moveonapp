@@ -25,10 +25,10 @@ const Ctx = createContext<AuthValue | null>(null);
 function expired(jwt: string): boolean {
   try {
     const part = jwt.split('.')[1].replace(/-/g, '+').replace(/_/g, '/');
-    const p = JSON.parse(atob(part));
+    const p = JSON.parse(atob(part.padEnd(Math.ceil(part.length / 4) * 4, '=')));
     return typeof p.exp === 'number' && p.exp * 1000 < Date.now();
   } catch {
-    return true;
+    return jwt.split('.').length !== 3;
   }
 }
 
@@ -70,7 +70,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       try {
         saved = await SecureStore.getItemAsync(KEY);
       } catch {
-        /* treat as signed out */
+        if (alive) setStatus('signedOut'); return;
       }
       if (!alive) return;
       if (saved && !expired(saved)) {

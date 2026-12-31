@@ -85,25 +85,3 @@ export function Rating({act,busy}:{act:Act;busy:boolean}){
   </View>;
 }
 
-export function DriverSetup({verified}:{verified:boolean}){
-  const t=useTheme();
-  const [profile,set]=useState<{full_name:string;email:string}>();
-  const [name,edit]=useState(''),[email,address]=useState(''),[message,show]=useState('');
-  useEffect(()=>{api<{full_name:string;email:string}>('/profile').then(p=>{
-    set(p);edit(p.full_name||'');address(p.email||'');
-  }).catch(e=>show(e.message));},[]);
-  const style={color:t.text,padding:10,borderWidth:1,borderRadius:10,borderColor:t.border};
-  return <View style={{gap:10}}>
-    <Text style={{color:t.text}}>Phone verified · {verified?'Test licence and vehicle approved':'Test licence or vehicle pending'}</Text>
-    <Text style={{color:t.sub}}>Use fictional details only. Auto and bike are simulated with the same test vehicle.</Text>
-    {profile && <>
-      <TextInput style={style} value={name} onChangeText={edit} placeholder="Test name" placeholderTextColor={t.sub}/>
-      <TextInput style={style} value={email} onChangeText={address} placeholder="Test email" placeholderTextColor={t.sub} autoCapitalize="none"/>
-      <Button title="Save test profile" onPress={async()=>{
-        try{await api('/profile',{method:'PATCH',body:{fullName:name,email}});show('Profile saved');}
-        catch(e){show((e as Error).message);}
-      }}/>
-    </>}
-    {!!message && <Text style={{color:t.text}}>{message}</Text>}
-  </View>;
-}
