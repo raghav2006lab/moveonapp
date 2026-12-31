@@ -1,3 +1,4 @@
+import { InstantEntry } from '../Instant';
 import {Updates} from '../components/Updates';
 import React, { useState } from 'react';
 import { View, Text, Pressable, ScrollView } from 'react-native';
@@ -49,6 +50,7 @@ export function HomeScreen() {
       </View>
       <Text style={{ color: t.text, fontSize: 29, fontWeight: '800', letterSpacing: -0.8 }}>Where to?</Text>
       {!API_CONFIGURED && <Text style={{ color: t.danger }}>Offline demo · Connect to the API to search.</Text>}
+      <InstantEntry />
       <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8 }}>
         <Choice text="All rides" on={!category} press={() => select(undefined)} />
         {(Object.keys(categoryMeta) as CategoryKey[]).map((c) => (

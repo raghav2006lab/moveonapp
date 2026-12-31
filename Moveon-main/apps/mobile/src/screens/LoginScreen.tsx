@@ -17,6 +17,7 @@ import { api, ApiError } from '../api/client';
 const RESEND_SECONDS = 30; // matches the server's wait between codes
 
 export function LoginScreen() {
+  const driver = process.env.EXPO_PUBLIC_APP_VARIANT === 'driver';
   const t = useTheme();
   const insets = useSafeAreaInsets();
   const { requestOtp, signIn, google, promptLogin } = useAuth();
@@ -98,10 +99,10 @@ export function LoginScreen() {
       style={{ flex: 1, backgroundColor: t.bg }}
     >
       <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingBottom:32,paddingTop: insets.top + 14, paddingHorizontal: 24, gap: 16 }}>
-        <Pressable disabled={busy} onPress={() => promptLogin(false)} style={{ paddingVertical: 12 }}>
+        {!driver && <Pressable disabled={busy} onPress={() => promptLogin(false)} style={{ paddingVertical: 12 }}>
           <Text style={{ color: t.primary }}>← Keep browsing</Text>
-        </Pressable>
-        {step === 'phone' &&
+        </Pressable>}
+        {!driver && step === 'phone' &&
           (!googleToken ? (
             <Pressable
               disabled={busy}
@@ -124,7 +125,7 @@ export function LoginScreen() {
               <Text style={{ color: t.primary }}>Google verified · Change account</Text>
             </Pressable>
           ))}
-        <Text style={{ color: t.text, fontSize: 32, fontWeight: '800' }}>MoveOn</Text>
+        <Text style={{ color: t.text, fontSize: 32, fontWeight: '800' }}>{driver ? 'MoveOn Driver' : 'MoveOn'}</Text>
         <Text style={{ color: t.sub, fontSize: 16 }}>
           {step === 'phone'
             ? googleToken

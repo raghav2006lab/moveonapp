@@ -319,6 +319,16 @@ test('restricted two-phone preview from login to reservation', async (t) => {
     await api(null, 'auth/otp/request', { phone });
     accounts[role] = await api(null, 'auth/otp/verify', { phone, code: codes.get(phone) });
   }
+  const driver = {role:'driver',action:'location',position:{lat:30.75,lng:76.76}};
+  await api('passenger','instant',driver,403);
+  await api('driver','instant',driver);
+  const {trip} = await api('passenger','instant',{role:'passenger',action:'request',
+    from:{name:'A',lat:30.75,lng:76.76},to:{name:'B',lat:30.72,lng:76.78}});
+  const accepted = await api('driver','instant',{role:'driver',action:'accept',id:trip.id});
+  assert.equal(accepted.trip.pin,undefined);
+  const rider = await api('passenger','instant',{role:'passenger',action:'status'});
+  await api('driver','instant',{role:'driver',action:'start',id:trip.id,pin:rider.trip.pin});
+  await api('driver','instant',{role:'driver',action:'finish',id:trip.id});
   const options = await api('driver', 'listings/options');
   assert.equal(options.vehicles.length, 1);
   assert.equal(options.vehicles[0].type, 'CAR');

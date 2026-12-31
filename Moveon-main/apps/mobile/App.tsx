@@ -1,3 +1,4 @@
+import { DriverGate } from './src/Instant';
 import { InboxProvider } from './src/components/RideInbox';
 import React from 'react';
 import { ActivityIndicator, Text, View, useColorScheme, Modal } from 'react-native';
@@ -26,6 +27,7 @@ function Gate() {
       active = false;
     };
   }, [configured, status]);
+  if (process.env.EXPO_PUBLIC_APP_VARIANT === 'driver') return <DriverGate key={session} />;
   if (!configured)
     return (
       <NavigationContainer>
