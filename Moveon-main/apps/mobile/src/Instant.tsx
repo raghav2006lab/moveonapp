@@ -1,3 +1,4 @@
+import {LiveDriverMap} from './LiveDriverMap';
 import React, {useEffect, useRef, useState} from 'react';
 import {AppState, Linking, ScrollView, Text, TextInput, View} from 'react-native';
 import {SafeAreaView} from 'react-native-safe-area-context';
@@ -13,15 +14,15 @@ import type {Place} from './places';
 
 type Point = Pick<Place,'lat'|'lng'>;
 const labels = {
-  waiting:'Waiting for a driver · up to 2 min',
+  waiting:'Finding a driver within 5 km · up to 2 min',
   accepted:'Driver on the way',
   riding:'Trip in progress',
   completed:'Trip complete · no payment due',
   cancelled:'Request cancelled'
 };
 type Snapshot = {
-  online:boolean; position?:Point;
-  trip?:{id:string;phase:keyof typeof labels;from:Place;to:Place;pin?:string};
+  online:boolean; minutes?:number; position?:Point;
+  trip?:{fare:number;id:string;phase:keyof typeof labels;from:Place;to:Place;pin?:string};
 };
 
 export function DriverGate() {
@@ -73,7 +74,7 @@ function Panel({driver}:{driver:boolean}) {
         body:{role:driver?'driver':'passenger',action,...extra}});
       if(n===seq.current) set(next);
     } catch(e) {
-      if(n===seq.current) report((e as Error).message);
+      if(n===seq.current) {report((e as Error).message);set(old=>old && {...old,position:undefined,minutes:undefined});}
     }
   }
   const locked=useRef(false);
@@ -130,6 +131,11 @@ function Panel({driver}:{driver:boolean}) {
     {trip && <>
       <Text style={{...style,fontWeight:'800'}}>{driver && phase==='waiting'?'New pickup request':labels[trip.phase]}</Text>
       <Text style={style}>{trip.from.name} → {trip.to.name}</Text>
+      <Text style={style}>Estimated fare · ₹{trip.fare} · Test only</Text>
+      {matched && state?.position && destination && <>
+        <Text style={style}>Approx. {state.minutes} min to {phase==='riding'?'drop':'pickup'} · excludes traffic</Text>
+        <LiveDriverMap position={state.position} target={destination}/>
+      </>}
       {trip.pin && <Text style={style}>Start PIN · {trip.pin} — share only at pickup</Text>}
       {!driver && matched && (state?.position ? map('View latest driver location',state.position)
         : <Text style={style}>Waiting for driver GPS…</Text>)}

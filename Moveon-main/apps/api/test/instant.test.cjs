@@ -46,3 +46,24 @@ test('five failed PIN attempts end the test ride',()=>{
   for(let i=0;i<5;i++) assert.throws(()=>d.run(true,{action:'start',id,pin:'0000'}));
   assert.equal(d.run(false,status).trip.phase,'cancelled');
 });
+test('closest live driver within 5 km gets first offer, decline reassigns and acceptance survives reload',()=>{
+  let d=new TrialDispatch();
+  const gps=(id,lat)=>d.run(true,{action:'location',position:{...from,lat}},1000,id);
+  gps('far',31);
+  const trip=d.run(false,request,1001).trip;
+  assert.ok(trip.fare>=50);
+  assert.equal(d.run(true,status,1002,'far').trip,undefined);
+  gps('second',30.77);
+  gps('first',30.751);
+  const accept={action:'accept',id:trip.id};
+  assert.throws(()=>d.run(true,accept,1010,'second'));
+  assert.equal(d.run(true,status,1011,'first').trip.id,trip.id);
+  d.run(true,{...accept,action:'cancel'},1012,'first');
+  d.run(true,accept,1013,'second');
+  d=new TrialDispatch(JSON.parse(JSON.stringify(d.state)));
+  assert.equal(d.run(true,status,1014,'first').position,undefined);
+  const passenger=d.run(false,status,1014);
+  assert.equal(passenger.position.lat,30.77);
+  assert.ok(passenger.minutes>0);
+  assert.equal(d.run(false,status,32000).position,undefined);
+});

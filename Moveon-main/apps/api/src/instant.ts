@@ -3,7 +3,7 @@ import { randomInt, randomUUID } from 'node:crypto';
 type Point = {lat:number; lng:number};
 type Stop = Point & {name:string};
 type Trip = {
-  id:string; from:Stop; to:Stop; pin:string; attempts:number;
+  declined?:string[]; assigned?:string; id:string; from:Stop; to:Stop; pin:string; attempts:number;
   phase:'waiting'|'accepted'|'riding'|'completed'|'cancelled'; until:number;
 };
 function point(p:any):Point {
@@ -16,39 +16,55 @@ function stop(p:any):Stop {
   return {...point(p),name:p.name.trim()};
 }
 
-// One isolated UAT pair, single API process. No commercial dispatch or ledger writes.
-export class TrialDispatch {
-  private trip?:Trip;
-  private position?:Point;
-  private seen=0;
+type Fix = {position:Point; seen:number};
+type State = {trip?:Trip; drivers?:Record<string,Fix>};
 
-  run(driver:boolean, body:any, now=Date.now()) {
+function km(a:Point,b:Point) {
+  const r=Math.PI/180;
+  const h=Math.sin((a.lat-b.lat)*r/2)**2+
+    Math.cos(a.lat*r)*Math.cos(b.lat*r)*Math.sin((a.lng-b.lng)*r/2)**2;
+  return 12742*Math.asin(Math.sqrt(Math.min(1,h)));
+}
+
+export class TrialDispatch {
+  constructor(public state:State={}) {}
+
+  run(driver:boolean, body:any, now=Date.now(), uid='test') {
     const action=body?.action;
-    if(this.trip && this.trip.until<=now) this.trip=undefined;
-    if(now-this.seen>=30000) this.position=undefined;
-    const trip=this.trip;
+    const drivers=this.state.drivers??={};
+    for(const [id,fix] of Object.entries(drivers))
+      if(now-fix.seen>=30000) delete drivers[id];
+    if(this.state.trip && this.state.trip.until<=now) delete this.state.trip;
+    const trip=this.state.trip;
+    const nearest=(pickup:Point)=>Object.keys(drivers)
+      .map(id=>({id,d:km(drivers[id].position,pickup)}))
+      .filter(x=>x.d<=5 && !this.state.trip?.declined?.includes(x.id)).sort((a,b)=>a.d-b.d||a.id.localeCompare(b.id))[0]?.id;
+    const eligible=trip && (trip.assigned??nearest(trip.from))===uid;
     const active=trip && !['completed','cancelled'].includes(trip.phase);
     const reject=()=>{throw Error('Ride changed or action unavailable. Refresh and try again.')};
     if(action==='status') {
       // Read only
     } else if(driver && action==='location') {
-      this.position=point(body.position);
-      this.seen=now;
+      drivers[uid]={position:point(body.position),seen:now};
     } else if(driver && action==='offline' && (!active || trip.phase==='waiting')) {
-      this.position=undefined;
+      delete drivers[uid];
     } else if(!driver && action==='request' && !active) {
       const from=stop(body.from),to=stop(body.to);
       if(from.lat===to.lat && from.lng===to.lng) throw Error('Choose a different destination');
-      this.trip={id:randomUUID(),from,to,phase:'waiting',until:now+120000,
+      this.state.trip={id:randomUUID(),from,to,phase:'waiting',until:now+120000,
         attempts:0,pin:String(randomInt(1000,10000))};
-    } else if(trip && active && trip.id===body?.id) {
-      if(action==='cancel' && trip.phase!=='riding' && (!driver || trip.phase==='accepted' || this.position)) {
-        trip.phase='cancelled';
-        trip.until=now+60000;
-      } else if(driver && action==='accept' && trip.phase==='waiting' && this.position) {
+    } else if(trip && active && trip.id===body?.id && (!driver || eligible)) {
+      if(action==='cancel' && trip.phase!=='riding' && (!driver || trip.phase==='accepted' || drivers[uid])) {
+        if(driver && trip.phase==='waiting') (trip.declined??=[]).push(uid);
+        else {
+          trip.phase='cancelled';
+          trip.until=now+60000;
+        }
+      } else if(driver && action==='accept' && trip.phase==='waiting' && drivers[uid]) {
+        trip.assigned=uid;
         trip.phase='accepted';
         trip.until=now+3600000;
-      } else if(driver && action==='start' && trip.phase==='accepted' && this.position) {
+      } else if(driver && action==='start' && trip.phase==='accepted' && drivers[uid]) {
         if(body.pin!==trip.pin) {
           if(++trip.attempts>=5) { trip.phase='cancelled'; trip.until=now+60000; }
           throw Error('Incorrect PIN. Attempts left: '+(5-trip.attempts));
@@ -61,13 +77,20 @@ export class TrialDispatch {
       } else reject();
     } else reject();
 
-    const t=this.trip;
+    const t=this.state.trip;
     const matched=t && (t.phase==='accepted'||t.phase==='riding');
+    const selected=t && (t.assigned??nearest(t.from));
+    const position=matched && selected ? drivers[selected]?.position : undefined;
+    const target=t?.phase==='riding'?t.to:t?.from;
+    const distance=position && target ? km(position,target) : undefined;
+    const visible=!driver || selected===uid;
     return {
-      online:!!this.position,
-      position:matched ? this.position : undefined,
-      trip:t && (!driver || matched || this.position) ? {
+      online:driver?!!drivers[uid]:!!Object.keys(drivers).length,
+      position:visible?position:undefined,
+      minutes:visible && distance!==undefined ? Math.max(1,Math.ceil(distance*1.25*60/22)):undefined,
+      trip:t && visible ? {
         id:t.id,from:t.from,to:t.to,phase:t.phase,
+        fare:Math.max(50,Math.round(30+km(t.from,t.to)*1.25*12)),
         pin:!driver && t.phase==='accepted' ? t.pin : undefined,
       }:undefined
     };
