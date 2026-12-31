@@ -1,7 +1,11 @@
 // Provide the Firebase client file through the build environment.
 module.exports = ({ config }) => {
   if (process.env.EXPO_PUBLIC_APP_VARIANT === 'driver') {
-    return {...config, name:'MoveOn Driver', slug:'moveon-driver', scheme:'moveon-driver',
+    const plugins=config.plugins.map(p=>Array.isArray(p)&&p[0]==='expo-location'?
+      [p[0],{...p[1],isAndroidBackgroundLocationEnabled:true,isAndroidForegroundServiceEnabled:true,
+        isIosBackgroundLocationEnabled:true,
+        locationAlwaysAndWhenInUsePermission:'Optionally share your location with the rider during an active test trip while navigating.'}]:p);
+    return {...config, plugins, name:'MoveOn Driver', slug:'moveon-driver', scheme:'moveon-driver',
       android:{...config.android,package:'com.moveon.driver'},
       ios:{...config.ios,bundleIdentifier:'com.moveon.driver'}};
   }

@@ -1,3 +1,5 @@
+import {Alert} from 'react-native';
+import {gpsEnabled,startGPS,stopGPS} from './tripLocation';
 import {Compare,Countdown,Rating,DriverSetup,Mode,modes,Review} from './TrialOptions';
 import * as Notifications from 'expo-notifications';
 import {Vibration} from 'react-native';
@@ -26,8 +28,8 @@ const labels = {
   cancelled:'Request cancelled'
 };
 type Snapshot = {
-  rewards?:{rides?:number;invited?:boolean;credit?:number}; reviews?:Review[]; wallet?:Ledger; verified?:boolean; online:boolean; minutes?:number; position?:Point;
-  trip?:{review?:Review;vehicle:Mode;discount:number;remaining:number;percent?:number;fare:number;id:string;phase:keyof typeof labels;from:Place;to:Place;pin?:string};
+  paused?:boolean;testFees?:number;rewards?:{rides?:number;invited?:boolean;credit?:number}; reviews?:Review[]; wallet?:Ledger; verified?:boolean; online:boolean; minutes?:number; position?:Point;
+  trip?:{cancelFee?:number;alert?:string;review?:Review;vehicle:Mode;discount:number;remaining:number;percent?:number;fare:number;id:string;phase:keyof typeof labels;from:Place;to:Place;pin?:string};
 };
 
 export function DriverGate() {
@@ -67,11 +69,31 @@ function Panel({driver}:{driver:boolean}) {
   const [sharing,share]=useState(false);
   const [vehicle,choose]=useState<Mode>('Cab'),[setup,expand]=useState(false);
   const [code,invite]=useState('');
+  const [background,track]=useState(false);
   const seq=useRef(0);
   const trip=state?.trip, phase=trip?.phase;
   const matched=phase==='accepted'||phase==='riding';
   const idle=!trip||phase==='completed'||phase==='cancelled';
   const destination=phase==='riding'?trip?.to:trip?.from;
+  const current=useRef<string|undefined>();
+  current.current=matched?trip?.id:undefined;
+  useEffect(()=>{
+    if(!driver||!state)return;
+    let alive=true;
+    if(!matched || !trip){
+      track(false);
+      void stopGPS().catch(()=>{});
+    }else void gpsEnabled(trip.id).then(ok=>{if(alive)track(ok);}).catch(()=>{});
+    return ()=>{alive=false;};
+  },[driver,matched,trip?.id,!!state]);
+  async function changeGPS(id:string){
+    try{
+      if(background){await stopGPS();track(false);return;}
+      await startGPS(id,gpsMode);
+      if(current.current!==id){await stopGPS();return;}
+      track(true);
+    }catch(e){report((e as Error).message);}
+  }
   const notified=useRef('');
   const gpsMode=matched && trip?trip.vehicle:vehicle;
   useEffect(()=>{
@@ -145,6 +167,8 @@ function Panel({driver}:{driver:boolean}) {
       .catch(()=>report('Could not open maps.'))}/>;
   return <View style={{backgroundColor:t.surface,padding:16,borderRadius:18,gap:12}}>
     {!!error && <Text accessibilityRole="alert" style={style}>{error}</Text>}
+    {state?.paused && <Text style={style}>New rides paused by the test administrator</Text>}
+    {!!state?.testFees && <Text style={style}>Recent simulated cancellation fees · ₹{state.testFees}</Text>}
     {!state && button('Refresh ride status','status')}
     {driver && <>
       <Button title={setup?'Close profile':'Driver profile and verification'} onPress={()=>expand(!setup)}/>
@@ -152,7 +176,7 @@ function Panel({driver}:{driver:boolean}) {
       {!sharing && !matched && <View style={{flexDirection:'row',gap:6}}>{modes.map(m=>
         <Choice key={m} text={m} on={vehicle===m} press={()=>choose(m)}/>)}</View>}
       <Text style={style}>Test vehicle · {gpsMode} · Invite code TRIAL20</Text>
-      <Text style={style}>{sharing?(state?.online?'Online · Keep this screen open':'Getting location…'):'Offline · Only share GPS while this screen is open'}</Text>
+      <Text style={style}>{background?'Trip GPS enabled in background':sharing?(state?.online?'Online · Keep this screen open':'Getting location…'):'Offline · Only share GPS while this screen is open'}</Text>
       {sharing ? !matched && button('Go offline','offline') : button('Go online and share location','online')}
     </>}
     {trip && <>
@@ -169,6 +193,16 @@ function Panel({driver}:{driver:boolean}) {
       {trip.pin && <Text style={style}>Start PIN · {trip.pin} — share only at pickup</Text>}
       {!driver && matched && (state?.position ? map('View latest driver location',state.position)
         : <Text style={style}>Waiting for driver GPS…</Text>)}
+      {matched && <>
+        <Button title={trip.alert && trip.alert!=='Resolved'?'Test SOS · '+trip.alert:'Send test SOS'}
+          color="#AB2636" disabled={busy||!!trip.alert&&trip.alert!=='Resolved'}
+          onPress={()=>Alert.alert('Test alert only','Only the preview dashboard receives this. No emergency services or contacts will be called.',
+            [{text:'Back',style:'cancel'},{text:'Send test SOS',onPress:()=>act('sos')}])}/>
+        {driver && (sharing||background) && <Button title={background?'Stop background GPS':'Enable GPS while navigating'}
+          onPress={()=>background?changeGPS(trip.id):Alert.alert('Share GPS in the background?',
+            'During this test ride the passenger and test admin can see your location even when you switch apps. Stop anytime. Maximum 4 hours.',
+            [{text:'Skip',style:'cancel'},{text:'Continue',onPress:()=>changeGPS(trip.id)}])}/>}
+      </>}
       {driver && matched && destination && map(phase==='riding'?'Open drop in Maps':'Open pickup in Maps',destination)}
       {driver && phase==='waiting' && button('Accept pickup','accept',!sharing)}
       {driver && phase==='accepted' && <>
@@ -178,7 +212,10 @@ function Panel({driver}:{driver:boolean}) {
         {button('Start trip','start',!sharing||pin.length!==4)}
       </>}
       {driver && phase==='riding' && button('Complete · simulate cash received','finish')}
-      {!idle && phase!=='riding' && button(driver&&phase==='waiting'?'Decline':'Cancel ride','cancel')}
+      {phase==='waiting' && button(driver?'Decline':'Cancel ride','cancel')}
+      {phase==='accepted' && <Button disabled={busy} title="Cancel ride" onPress={()=>Alert.alert('Cancel test ride?',
+        trip.cancelFee?'Simulated cancellation fee ₹'+trip.cancelFee:'No fee now. A ₹25 test fee applies after two minutes unless a test SOS was raised.',
+        [{text:'Keep ride',style:'cancel'},{text:'Cancel ride',onPress:()=>act('cancel',{confirmFee:trip.cancelFee||0})}])}/>}
     </>}
     {driver && !!state?.reviews?.length && <Text style={style}>Latest rating · {state.reviews[0].stars}/5 {state.reviews[0].comment}</Text>}
     {driver && state?.wallet && <TrialEarnings wallet={state.wallet} verified={!!state.verified} busy={busy} act={act}/>}

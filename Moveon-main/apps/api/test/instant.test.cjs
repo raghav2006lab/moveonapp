@@ -93,3 +93,59 @@ test('mode, locked price, single-use trial savings and verified reviews',()=>{
   assert.equal(d.run(true,status).reviews[0].stars,5);
   assert.equal(d.run(false,{...request,action:'quotes'}).choices[0].discount,20);
 });
+
+const {overview,control}=require('../dist/apps/api/src/trial-operations.js');
+function acceptedTrial(){
+  const d=new TrialDispatch();
+  d.run(true,location,1000);
+  const {id}=d.run(false,request,1001).trip;
+  d.run(true,{action:'accept',id},1002);
+  return {d,id};
+}
+test('trial grace period, explicit fee confirmation, duplicate prevention and waiver',()=>{
+  const {d,id}=acceptedTrial();
+  assert.equal(d.run(false,status,121001).trip.cancelFee,0);
+  assert.equal(d.run(false,status,121002).trip.cancelFee,25);
+  const cancel={action:'cancel',id};
+  assert.throws(()=>d.run(false,cancel,121003));
+  assert.equal(d.run(false,{...cancel,confirmFee:25},121004).testFees,25);
+  assert.throws(()=>d.run(false,{...cancel,confirmFee:25},121005));
+  assert.equal(d.run(true,status,121006).testFees,0);
+  control(d.state,{action:'waive',ride:id},121007);
+  assert.equal(d.run(false,status,121008).testFees,0);
+});
+test('trip-bound GPS, redacted dashboard, alert acknowledgement and safety waiver',()=>{
+  const {d,id}=acceptedTrial();
+  const fix={...location,background:true,id};
+  assert.throws(()=>d.run(true,{...fix,id:'old'},1003));
+  d.run(true,fix,1004);
+  const dash=overview(d.state,1005);
+  assert.equal(dash.trip.position.lat,from.lat);
+  assert.equal(dash.trip.pin,undefined);
+  assert.equal(overview(d.state,31004).trip.position,undefined);
+  const sos={action:'sos',id};
+  assert.throws(()=>d.run(true,sos,121000,'other'));
+  d.run(false,sos,121003);
+  d.run(false,sos,121004);
+  assert.equal(d.state.alerts.length,1);
+  const alert=d.state.alerts[0].id;
+  assert.throws(()=>control(d.state,{action:'resolve',id:alert},121005));
+  control(d.state,{action:'ack',id:alert},121006);
+  assert.equal(d.run(false,status,121007).trip.alert,'Acknowledged');
+  control(d.state,{action:'resolve',id:alert},121008);
+  assert.equal(d.run(false,{action:'cancel',id},121009).testFees,0);
+  assert.throws(()=>d.run(true,fix,121010));
+});
+test('pausing new work preserves an assigned ride and its earnings',()=>{
+  const {d,id}=acceptedTrial();
+  for(const actor of ['driver','passenger'])control(d.state,{action:'pause',actor},1003);
+  d.run(true,location,1004);
+  const pin=d.run(false,status,1005).trip.pin;
+  d.run(true,{action:'start',id,pin},1006);
+  const result=d.run(true,{action:'finish',id},1007);
+  assert.equal(overview(d.state,1007).totals.gross,result.wallet.gross);
+  assert.throws(()=>d.run(false,request,1008));
+  assert.throws(()=>d.run(true,location,1008));
+  control(d.state,{action:'resume',actor:'passenger'},1009);
+  assert.ok(d.run(false,request,1010).trip.id);
+});

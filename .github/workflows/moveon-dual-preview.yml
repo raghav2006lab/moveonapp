@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: ['.github/workflows/moveon-dual-preview.yml']
+    paths: ['.github/workflows/moveon-dual-preview.yml', 'Moveon-main/apps/mobile/app.config.js', 'Moveon-main/apps/mobile/package.json']
 permissions:
   contents: read
 jobs:
@@ -33,6 +33,11 @@ jobs:
       - name: Install preview dependencies
         working-directory: Moveon-main
         run: npm install --include=dev --legacy-peer-deps --no-audit --no-fund
+      - name: Verify driver-only location permissions
+        working-directory: Moveon-main/apps/mobile
+        run: |
+          npx --no-install expo config --type introspect --json > "$RUNNER_TEMP/config.json"
+          node -e 'const c=require(process.env.RUNNER_TEMP+"/config.json"); const driver=process.env.EXPO_PUBLIC_APP_VARIANT==="driver"; if(c.android.permissions.includes("android.permission.ACCESS_BACKGROUND_LOCATION")!==driver || c.android.package!==(driver?"com.moveon.driver":"com.moveon.app")) throw Error("Unexpected Android variant")'
       - name: Build Android preview with Expo development signing key
         working-directory: Moveon-main/apps/mobile
         run: |

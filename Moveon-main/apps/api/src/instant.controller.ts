@@ -1,3 +1,4 @@
+import {control,overview} from './trial-operations';
 import { withTransaction } from './db/tx';
 import { Body, Controller, ForbiddenException, BadRequestException, Post, UseGuards, Inject } from '@nestjs/common';
 import { Pool } from 'pg';
@@ -55,6 +56,22 @@ import {defaults} from './trial-wallet';
 @Roles('ADMIN')
 export class TrialPricingController {
   constructor(@Inject(PG_POOL) private pool:Pool) {}
+  @Get('operations')
+  async dashboard(){
+    const r=await this.pool.query('SELECT state FROM instant_trial WHERE id=1');
+    return overview(r.rows[0].state,Date.now());
+  }
+  @Post('operations')
+  async manage(@Body() body:any){
+    return withTransaction(this.pool,async c=>{
+      const row=await c.query('SELECT state FROM instant_trial WHERE id=1 FOR UPDATE');
+      const state=row.rows[0].state;
+      try { control(state,body,Date.now()); }
+      catch(e){throw new BadRequestException((e as Error).message);}
+      await c.query('UPDATE instant_trial SET state=$1::jsonb WHERE id=1',[JSON.stringify(state)]);
+      return overview(state,Date.now());
+    });
+  }
   @Get()
   async read(){
     const r=await this.pool.query('SELECT state FROM instant_trial WHERE id=1');

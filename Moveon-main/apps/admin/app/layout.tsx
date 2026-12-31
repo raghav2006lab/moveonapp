@@ -7,6 +7,7 @@ export const metadata = { title: 'MoveOn Admin' };
 
 const nav = [
   ['/', 'Overview'],
+  ['/operations', 'Live test rides'],
   ['/verification', 'Driver verification'],
   ['/commissions', 'Commission settings'],
   ['/cashback', 'Cashback campaigns'],

@@ -325,6 +325,13 @@ test('restricted two-phone preview from login to reservation', async (t) => {
   const adminId=accounts.passenger.userId;
   await sql("INSERT INTO user_roles(user_id,role,status) VALUES($1,'ADMIN','VERIFIED')",[adminId]);
   accounts.testAdmin={token:load('modules/auth/jwt').signJwt(adminId,['ADMIN'])};
+  const ops='admin/instant-pricing/operations';
+  await api('driver',ops,null,403);
+  await api('passenger',ops,{action:'pause',actor:'driver'},403);
+  assert.equal((await api('testAdmin',ops)).totals.rides,0);
+  await api('testAdmin',ops,{action:'pause',actor:'driver'});
+  await api('driver','instant',driver,400);
+  await api('testAdmin',ops,{action:'resume',actor:'driver'});
   const rates={base:31,minimum:50,perKm:12,percent:10};
   await api('testAdmin','admin/instant-pricing',{...rates,percent:-1},400);
   await api('testAdmin','admin/instant-pricing',rates);

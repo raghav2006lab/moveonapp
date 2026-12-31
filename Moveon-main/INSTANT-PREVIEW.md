@@ -1,15 +1,15 @@
 # Instant pickup preview
 
-Use the existing two-account ride preview API with migration 018 on moveon_uat. Only RidePreviewModule exposes POST /instant. One current trip is stored in PostgreSQL under a row lock. Invalid PIN attempts survive restarts. Expired GPS and trip state are pruned on the next dispatch call. No wallets, payments, notifications or real SOS.
+Use the existing two-account ride preview API with migration 018 on moveon_uat. Only RidePreviewModule exposes POST /instant. One current trip is stored in PostgreSQL under a row lock. Invalid PIN attempts survive restarts. Expired GPS and trip state are pruned on the next dispatch call. Wallet entries and SOS alerts are simulated.
 
 From apps/mobile set EXPO_PUBLIC_API_URL to that server for both builds. Build the regular preview for the passenger and the driver EAS profile for the driver. The driver slug moveon-driver needs its own EAS project and signing credentials. For local Android builds use a clean checkout without generated native directories for each variant and run EXPO_PUBLIC_APP_VARIANT=driver npx expo run:android for the driver. Leave the variant unset for the regular app. Never reuse the passenger Firebase client file for the driver.
 
 1. Sign in to MoveOn Driver using the designated test driver phone. Go online and grant foreground GPS.
 2. Sign in to MoveOn with the other test phone. Open Ride now, select distinct stops with pickup within 5 km of the driver and request a test ride.
-3. Accept within two minutes. Check the latest location from the passenger phone. GPS refreshes approximately every five seconds while the driver screen is active and expires after 30 seconds. Opening external Maps pauses updates.
+3. Accept within two minutes. Check the latest location from the passenger phone. GPS refreshes approximately every five seconds while the driver screen is active and expires after 30 seconds. Opening Maps pauses updates unless optional background GPS is enabled.
 4. Enter the passenger PIN on the driver phone and complete the trip. Check both screens. Go offline before signing out.
 
-There is one eligible driver. The nearest live driver within 5 km is eligible. Declines exclude that driver for the request. With only one authorized driver the passenger must cancel or wait for expiry after a decline. Multiple candidates are simulated in unit tests. No background tracking or production dispatch.
+There is one eligible driver. The nearest live driver within 5 km is eligible. Declines exclude that driver for the request. With only one authorized driver the passenger must cancel or wait for expiry after a decline. Multiple candidates are simulated in unit tests. No production dispatch.
 
 Estimates use straight-line kilometres times 1.25, ₹30 plus ₹12/km (minimum ₹50) and 22 km/h. These assumptions exclude traffic and are for testing only. The in-app map follows the last reported driver position and current stop. No route provider is called for estimates.
 
@@ -24,3 +24,11 @@ A verified ADMIN can edit defaults in Commissions → Instant ride pricing again
 Use the two test phones only. The driver can edit test profile details and check the synthetic licence and vehicle. Never submit real KYC documents. Choose the vehicle while offline, then go online. The passenger must request the same mode within 5 km. Auto and Bike simulate 75% and 55% of the Cab quote using the same approved test car. The offer countdown uses the remaining request time. Local alerts depend on foreground polling, notification permissions and device settings.
 
 Enter TRIAL20 before the first ride to unlock ₹20 on completion for the passenger's next ride. The optional ₹20 welcome discount is consumed on completion. Commission uses discounted cash received. These credits are independent of real referral balances. Submit a single passenger review within the 60-second completion window before requesting another trip.
+
+## Trial operations
+
+A verified ADMIN can use Live test rides to monitor the two trial accounts every five seconds. No test account is elevated automatically. Pausing new work leaves assigned trips intact. The dashboard excludes ride PINs and hides stale coordinates. Admin actions and the 50 most recent test cancellation charges share the existing instant_trial state.
+
+Either participant can send an in-app test alert during pickup or travel. An admin can acknowledge and resolve it. There is no call, SMS, emergency contact notification or guaranteed responder. Test cancellation is free until two minutes after acceptance. Later cancellation requires confirming ₹25 and is waived for trips with a test alert. Admins can waive fees. Test fees are separate from wallet balances.
+
+Only the driver build requests background location. Opt in per assigned trip while online. Stop with the GPS button or sign out. The task uses fresh fixes, expires after four hours and cannot update the server for another or ended trip. OS scheduling, stationary periods, force-stop and permission changes can interrupt updates. Test background switching, permission denial, trip end and logout on physical devices before relying on location updates.

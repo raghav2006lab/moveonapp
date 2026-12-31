@@ -1,3 +1,4 @@
+import {stopGPS} from '../tripLocation';
 import { disableAlerts } from '../alerts';
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import * as SecureStore from 'expo-secure-store';
@@ -46,6 +47,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     reset((n) => n + 1);
     promptLogin(false);
     setToken(null);
+    await stopGPS().catch(()=>{});
     try {
       await SecureStore.deleteItemAsync(KEY);
     } catch {
