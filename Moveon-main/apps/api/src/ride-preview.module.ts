@@ -1,4 +1,4 @@
-import { InstantController } from './instant.controller';
+import { InstantController, TrialPricingController } from './instant.controller';
 import {ProfileModule} from './modules/profile/profile.module';
 import { Module } from '@nestjs/common';
 import { DbModule } from './db/db.module';
@@ -14,7 +14,7 @@ import { TripsService } from './modules/safety/trips.service';
 
 @Module({
   imports: [ProfileModule, DbModule, AuthModule, ListingsModule, CheckoutModule, MyBookingsModule, TrackingModule, ChatModule],
-  controllers: [InstantController, HealthController, TripsController],
+  controllers: [TrialPricingController, InstantController, HealthController, TripsController],
   providers: [TripsService],
 })
 export class RidePreviewModule {}

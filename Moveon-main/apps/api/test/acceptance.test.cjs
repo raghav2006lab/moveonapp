@@ -313,7 +313,7 @@ test('MoveOn role acceptance over HTTP', async (t) => {
 });
 
 test('restricted two-phone preview from login to reservation', async (t) => {
-  const { api, accounts, codes, phones,url } = await setup(t, true);
+  const { api, accounts, codes, phones,url, sql } = await setup(t, true);
   await api(null, 'auth/otp/request', { phone: '9000000009' }, 401);
   for (const [role, phone] of Object.entries(phones)) {
     await api(null, 'auth/otp/request', { phone });
@@ -321,14 +321,43 @@ test('restricted two-phone preview from login to reservation', async (t) => {
   }
   const driver = {role:'driver',action:'location',position:{lat:30.75,lng:76.76}};
   await api('passenger','instant',driver,403);
-  await api('driver','instant',driver);
+  await api('driver','admin/instant-pricing',{percent:0},403);
+  const adminId=accounts.passenger.userId;
+  await sql("INSERT INTO user_roles(user_id,role,status) VALUES($1,'ADMIN','VERIFIED')",[adminId]);
+  accounts.testAdmin={token:load('modules/auth/jwt').signJwt(adminId,['ADMIN'])};
+  const rates={base:31,minimum:50,perKm:12,percent:10};
+  await api('testAdmin','admin/instant-pricing',{...rates,percent:-1},400);
+  await api('testAdmin','admin/instant-pricing',rates);
+  assert.deepEqual(await api('testAdmin','admin/instant-pricing'),rates);
+  await sql("DELETE FROM user_roles WHERE user_id=$1 AND role='ADMIN'",[adminId]);
+  await api('testAdmin','admin/instant-pricing',null,403);
+  await sql("UPDATE documents SET expires_on=CURRENT_DATE-1 WHERE doc_type='LICENCE'");
+  await api('driver','instant',driver,403);
+  await sql("UPDATE documents SET expires_on=CURRENT_DATE+365 WHERE doc_type='LICENCE'");
+  assert.equal((await api('driver','instant',driver)).verified,true);
   const {trip} = await api('passenger','instant',{role:'passenger',action:'request',
     from:{name:'A',lat:30.75,lng:76.76},to:{name:'B',lat:30.72,lng:76.78}});
   const accepted = await api('driver','instant',{role:'driver',action:'accept',id:trip.id});
   assert.equal(accepted.trip.pin,undefined);
   const rider = await api('passenger','instant',{role:'passenger',action:'status'});
   await api('driver','instant',{role:'driver',action:'start',id:trip.id,pin:rider.trip.pin});
-  await api('driver','instant',{role:'driver',action:'finish',id:trip.id});
+  assert.equal(rider.wallet,undefined);
+  const finish={role:'driver',action:'finish',id:trip.id};
+  const {wallet}=await api('driver','instant',finish);
+  assert.equal(wallet.gross,trip.fare*100);
+  assert.equal(wallet.due,trip.fare*10);
+  await api('driver','instant',finish,400);
+  const settle={role:'driver',action:'settle',amount:wallet.due};
+  await api('driver','instant',{...settle,amount:1},400);
+  const paid=await api('driver','instant',settle);
+  assert.equal(paid.wallet.due,0);
+  assert.equal(paid.wallet.fees,wallet.due);
+  assert.equal(paid.wallet.count,1);
+  await api('driver','instant',settle,400);
+  await api('passenger','instant',{role:'passenger',action:'pass',plan:'day'},400);
+  const pass={role:'driver',action:'pass',plan:'week'};
+  assert.equal((await api('driver','instant',pass)).wallet.planCost,29900);
+  await api('driver','instant',pass,400);
   const options = await api('driver', 'listings/options');
   assert.equal(options.vehicles.length, 1);
   assert.equal(options.vehicles[0].type, 'CAR');
@@ -447,4 +476,30 @@ test('restricted two-phone preview from login to reservation', async (t) => {
   await api('driver', 'bookings/' + bookingId + '/complete', {});
   await api('passenger', 'payments/' + bookingId + '/upi', {}, 409);
   assert.equal((await api('driver', 'payments/' + bookingId + '/cash', { amount: 40000 })).due, 2000);
+});
+
+test('trial pass eligibility locks at acceptance and pricing locks at request',()=>{
+  const {TrialDispatch}=load('instant');
+  for(const [plan,days,cost] of [['day',1,4900],['week',7,29900],['month',30,99900]]){
+    const d=new TrialDispatch();
+    const from={lat:30,lng:75,name:'A'},to={...from,lat:30.01,name:'B'};
+    const start=1000;
+    const {wallet}=d.run(true,{action:'pass',plan},start);
+    assert.equal(wallet.planCost,cost);
+    const end=start+days*86400000;
+    assert.equal(wallet.pass.until,end);
+    d.run(true,{action:'location',position:from},end-3000);
+    const {trip}=d.run(false,{action:'request',from,to},end-2000);
+    d.state.pricing={base:200,minimum:200,perKm:20,percent:15};
+    d.run(true,{action:'accept',id:trip.id},end-1000);
+    const pin=d.run(false,{action:'status'},end).trip.pin;
+    d.run(true,{action:'start',id:trip.id,pin},end+1);
+    const done=d.run(true,{action:'finish',id:trip.id},end+2);
+    assert.equal(done.wallet.gross,trip.fare*100);
+    assert.equal(done.wallet.fees,0);
+    assert.equal(done.wallet.pass,undefined);
+    const next=d.run(false,{action:'request',from,to},end+3).trip;
+    assert.ok(next.fare>=200);
+    assert.equal(d.run(true,{action:'accept',id:next.id},end+4).trip.percent,15);
+  }
 });

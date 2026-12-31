@@ -1,3 +1,4 @@
+import {TrialEarnings, Ledger} from './TrialEarnings';
 import {LiveDriverMap} from './LiveDriverMap';
 import React, {useEffect, useRef, useState} from 'react';
 import {AppState, Linking, ScrollView, Text, TextInput, View} from 'react-native';
@@ -21,8 +22,8 @@ const labels = {
   cancelled:'Request cancelled'
 };
 type Snapshot = {
-  online:boolean; minutes?:number; position?:Point;
-  trip?:{fare:number;id:string;phase:keyof typeof labels;from:Place;to:Place;pin?:string};
+  wallet?:Ledger; verified?:boolean; online:boolean; minutes?:number; position?:Point;
+  trip?:{percent?:number;fare:number;id:string;phase:keyof typeof labels;from:Place;to:Place;pin?:string};
 };
 
 export function DriverGate() {
@@ -78,7 +79,7 @@ function Panel({driver}:{driver:boolean}) {
     }
   }
   const locked=useRef(false);
-  async function act(action:string) {
+  async function act(action:string,extra:object={}) {
     if(locked.current) return;
     locked.current=true;
     wait(true);
@@ -91,7 +92,7 @@ function Panel({driver}:{driver:boolean}) {
         share(true);
       } else {
         if(action==='offline') share(false);
-        await send(action,{id:trip?.id,...(action==='request'?{from,to}:{}),...(action==='start'?{pin}:{})});
+        await send(action,{...extra,id:trip?.id,...(action==='request'?{from,to}:{}),...(action==='start'?{pin}:{})});
       }
     } finally {locked.current=false;wait(false);}
   }
@@ -136,6 +137,7 @@ function Panel({driver}:{driver:boolean}) {
         <Text style={style}>Approx. {state.minutes} min to {phase==='riding'?'drop':'pickup'} · excludes traffic</Text>
         <LiveDriverMap position={state.position} target={destination}/>
       </>}
+      {driver && matched && <Text style={style}>Locked commission · {trip.percent}%</Text>}
       {trip.pin && <Text style={style}>Start PIN · {trip.pin} — share only at pickup</Text>}
       {!driver && matched && (state?.position ? map('View latest driver location',state.position)
         : <Text style={style}>Waiting for driver GPS…</Text>)}
@@ -147,9 +149,10 @@ function Panel({driver}:{driver:boolean}) {
           style={{...style,padding:14,borderWidth:1,borderColor:t.border,borderRadius:12}}/>
         {button('Start trip','start',!sharing||pin.length!==4)}
       </>}
-      {driver && phase==='riding' && button('Complete trip','finish')}
+      {driver && phase==='riding' && button('Complete · simulate cash received','finish')}
       {!idle && phase!=='riding' && button(driver&&phase==='waiting'?'Decline':'Cancel ride','cancel')}
     </>}
+    {driver && state?.wallet && <TrialEarnings wallet={state.wallet} verified={!!state.verified} busy={busy} act={act}/>}
     {!driver && state && idle && <>
       <Text style={style}>{state.online?'Test driver online':'Driver offline · requests expire after 2 minutes'}</Text>
       <PlaceField label="Pickup" value={from} onChange={pick}/>

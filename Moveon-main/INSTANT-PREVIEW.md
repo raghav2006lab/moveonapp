@@ -12,3 +12,9 @@ From apps/mobile set EXPO_PUBLIC_API_URL to that server for both builds. Build t
 There is one eligible driver. The nearest live driver within 5 km is eligible. Declines exclude that driver for the request. With only one authorized driver the passenger must cancel or wait for expiry after a decline. Multiple candidates are simulated in unit tests. No background tracking or production dispatch.
 
 Estimates use straight-line kilometres times 1.25, ₹30 plus ₹12/km (minimum ₹50) and 22 km/h. These assumptions exclude traffic and are for testing only. The in-app map follows the last reported driver position and current stop. No route provider is called for estimates.
+
+## Driver earnings simulation
+
+The test driver needs a verified unexpired licence and verified UAT-CAR. These are synthetic preview records. The test dashboard uses integer paise and keeps cumulative totals plus 30 recent entries in the existing instant_trial state. Completing a trip simulates collecting the full fare in cash. Commission defaults to 10% and accrues as due. Simulating settlement clears the due amount without reducing earnings again. A simulated pass deducts its cost from net earnings once and waives fees for rides accepted before expiry. Day, week and month mean 1, 7 and 30 days. No external payments or automatic renewals.
+
+A verified ADMIN can edit defaults in Commissions → Instant ride pricing against the preview API. The two preview phones have no admin privileges by default. Do not grant these automatically. New pricing applies to new requests only. Scheduled non-bus checkout retains its existing 5% rate.

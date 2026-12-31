@@ -23,6 +23,13 @@ export class InstantController {
       throw new ForbiddenException('Use the designated test account for this app.');
     const result=await withTransaction(this.pool,async c=>{
       const row=await c.query('SELECT state FROM instant_trial WHERE id=1 FOR UPDATE');
+      const verified=driver && !!(await c.query(`
+        SELECT 1 WHERE EXISTS (SELECT 1 FROM documents WHERE user_id=$1 AND doc_type='LICENCE'
+          AND status='VERIFIED' AND expires_on>=CURRENT_DATE)
+        AND EXISTS (SELECT 1 FROM vehicles WHERE owner_id=$1 AND registration_number='UAT-CAR'
+          AND status='VERIFIED')`,[user.sub])).rowCount;
+      if(driver && !verified && ['location','accept','start','pass'].includes(body.action))
+        throw new ForbiddenException('Verify your licence and test vehicle first.');
       const dispatch=new TrialDispatch(row.rows[0].state);
       const before=JSON.stringify(dispatch.state);
       let response;
@@ -31,9 +38,37 @@ export class InstantController {
       // Commit failed PIN counters as well as successful transitions.
       const after=JSON.stringify(dispatch.state);
       if(before!==after) await c.query('UPDATE instant_trial SET state=$1::jsonb WHERE id=1',[after]);
-      return response;
+      if(response instanceof BadRequestException) return response;
+      return driver ? {...response,verified} : response;
     });
     if(result instanceof BadRequestException) throw result;
     return result;
+  }
+}
+
+import {Get} from '@nestjs/common';
+import {Roles} from './modules/auth/guards';
+import {defaults} from './trial-wallet';
+
+@Controller('admin/instant-pricing')
+@UseGuards(JwtAuthGuard,RolesGuard)
+@Roles('ADMIN')
+export class TrialPricingController {
+  constructor(@Inject(PG_POOL) private pool:Pool) {}
+  @Get()
+  async read(){
+    const r=await this.pool.query('SELECT state FROM instant_trial WHERE id=1');
+    return r.rows[0].state.pricing??defaults;
+  }
+  @Post()
+  async update(@Body() body:any){
+    const {base,minimum,perKm,percent}=body??{};
+    if(![base,minimum,perKm,percent].every(Number.isSafeInteger) ||
+       base<0 || base>1000 || minimum<1 || minimum>1000 || perKm<1 || perKm>100 || percent<0 || percent>20)
+      throw new BadRequestException('Check whole-number fare limits and commission (0–20%).');
+    const rates={base,minimum,perKm,percent};
+    await this.pool.query("UPDATE instant_trial SET state=jsonb_set(state,'{pricing}',$1::jsonb) WHERE id=1",
+      [JSON.stringify(rates)]);
+    return rates;
   }
 }

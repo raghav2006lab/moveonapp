@@ -34,8 +34,11 @@ export default function Gate({ children }: { children: React.ReactNode }) {
       if (!response.ok) throw new Error('Check the phone number or code and retry.');
       if (!sent) return setSent(true);
       const { token } = await response.json();
-      const result = await fetch(base + '/admin/analytics/overview?days=30', {
+      let result = await fetch(base + '/admin/analytics/overview?days=30', {
         headers: { Authorization: 'Bearer ' + token }, cache: 'no-store',
+      });
+      if(result.status===404) result=await fetch(base+'/admin/instant-pricing',{
+        headers:{Authorization:'Bearer '+token},cache:'no-store'
       });
       if (!result.ok) throw new Error(result.status === 403 ? 'An administrator account is required.' : 'Analytics unavailable.');
       setData(token);

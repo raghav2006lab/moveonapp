@@ -1,9 +1,10 @@
+import {defaults, Pricing, Wallet, empty, manage, complete, passes} from './trial-wallet';
 import { randomInt, randomUUID } from 'node:crypto';
 
 type Point = {lat:number; lng:number};
 type Stop = Point & {name:string};
 type Trip = {
-  declined?:string[]; assigned?:string; id:string; from:Stop; to:Stop; pin:string; attempts:number;
+  fare?:number; percent?:number; declined?:string[]; assigned?:string; id:string; from:Stop; to:Stop; pin:string; attempts:number;
   phase:'waiting'|'accepted'|'riding'|'completed'|'cancelled'; until:number;
 };
 function point(p:any):Point {
@@ -17,7 +18,7 @@ function stop(p:any):Stop {
 }
 
 type Fix = {position:Point; seen:number};
-type State = {trip?:Trip; drivers?:Record<string,Fix>};
+type State = {pricing?:Pricing; wallets?:Record<string,Wallet>; trip?:Trip; drivers?:Record<string,Fix>};
 
 function km(a:Point,b:Point) {
   const r=Math.PI/180;
@@ -31,6 +32,9 @@ export class TrialDispatch {
 
   run(driver:boolean, body:any, now=Date.now(), uid='test') {
     const action=body?.action;
+    const rates=this.state.pricing??defaults;
+    const wallet=driver ? ((this.state.wallets??={})[uid]??=empty()) : undefined;
+    const quote=(a:Point,b:Point)=>Math.max(rates.minimum,Math.round(rates.base+km(a,b)*1.25*rates.perKm));
     const drivers=this.state.drivers??={};
     for(const [id,fix] of Object.entries(drivers))
       if(now-fix.seen>=30000) delete drivers[id];
@@ -42,7 +46,9 @@ export class TrialDispatch {
     const eligible=trip && (trip.assigned??nearest(trip.from))===uid;
     const active=trip && !['completed','cancelled'].includes(trip.phase);
     const reject=()=>{throw Error('Ride changed or action unavailable. Refresh and try again.')};
-    if(action==='status') {
+    if(wallet && (action==='pass'||action==='settle')) {
+      manage(wallet,body,now);
+    } else if(action==='status') {
       // Read only
     } else if(driver && action==='location') {
       drivers[uid]={position:point(body.position),seen:now};
@@ -51,7 +57,7 @@ export class TrialDispatch {
     } else if(!driver && action==='request' && !active) {
       const from=stop(body.from),to=stop(body.to);
       if(from.lat===to.lat && from.lng===to.lng) throw Error('Choose a different destination');
-      this.state.trip={id:randomUUID(),from,to,phase:'waiting',until:now+120000,
+      this.state.trip={id:randomUUID(),from,to,fare:quote(from,to),percent:rates.percent,phase:'waiting',until:now+120000,
         attempts:0,pin:String(randomInt(1000,10000))};
     } else if(trip && active && trip.id===body?.id && (!driver || eligible)) {
       if(action==='cancel' && trip.phase!=='riding' && (!driver || trip.phase==='accepted' || drivers[uid])) {
@@ -62,6 +68,8 @@ export class TrialDispatch {
         }
       } else if(driver && action==='accept' && trip.phase==='waiting' && drivers[uid]) {
         trip.assigned=uid;
+        if(wallet?.pass && wallet.pass.until>now) trip.percent=0;
+        else trip.percent??=rates.percent;
         trip.phase='accepted';
         trip.until=now+3600000;
       } else if(driver && action==='start' && trip.phase==='accepted' && drivers[uid]) {
@@ -72,6 +80,7 @@ export class TrialDispatch {
         trip.phase='riding';
         trip.until=now+14400000;
       } else if(driver && action==='finish' && trip.phase==='riding') {
+        complete(wallet!,trip.id,100*(trip.fare??quote(trip.from,trip.to)),trip.percent??rates.percent,now);
         trip.phase='completed';
         trip.until=now+60000;
       } else reject();
@@ -85,12 +94,15 @@ export class TrialDispatch {
     const distance=position && target ? km(position,target) : undefined;
     const visible=!driver || selected===uid;
     return {
+      wallet:wallet?{...wallet,passes,percent:rates.percent,
+        pass:wallet.pass && wallet.pass.until>now?wallet.pass:undefined}:undefined,
       online:driver?!!drivers[uid]:!!Object.keys(drivers).length,
       position:visible?position:undefined,
       minutes:visible && distance!==undefined ? Math.max(1,Math.ceil(distance*1.25*60/22)):undefined,
       trip:t && visible ? {
         id:t.id,from:t.from,to:t.to,phase:t.phase,
-        fare:Math.max(50,Math.round(30+km(t.from,t.to)*1.25*12)),
+        fare:t.fare??quote(t.from,t.to),
+        percent:driver?t.percent:undefined,
         pin:!driver && t.phase==='accepted' ? t.pin : undefined,
       }:undefined
     };
