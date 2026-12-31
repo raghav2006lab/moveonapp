@@ -41,6 +41,18 @@ export function normalizePhone(raw: unknown): string | null {
   return '+' + d;
 }
 
+// Explicit preview allowlist only. Duplicate spellings must never create another driver.
+export function trialDrivers(env:NodeJS.ProcessEnv=process.env):string[] {
+  const first=normalizePhone(env.MOVEON_UAT_DRIVER_PHONE);
+  if(!first || env.MOVEON_SEARCH_PREVIEW!=='true'||env.MOVEON_HEALTH_ONLY!=='true')return [];
+  const raw=env.MOVEON_UAT_EXTRA_DRIVERS?.trim();
+  const numbers=[first,...(raw?raw.split(',').map(x=>normalizePhone(x)??''):[])];
+  if(numbers.length>10 || new Set(numbers).size!==numbers.length ||
+    numbers.some(n=>!/^\+91[6-9]\d{9}$/.test(n)||n===normalizePhone(env.MOVEON_OTP_TEST_PHONE)))
+    throw Error('Invalid or duplicate preview driver account');
+  return numbers;
+}
+
 /** Private/loopback addresses mean we are behind a proxy and cannot see the real client: skip the per-IP limit rather than lock everyone out. */
 export function isPrivateIp(ip: string): boolean {
   const v = ip.replace(/^::ffff:/i, '');
@@ -68,11 +80,7 @@ export class AuthService {
   private checkPreview(phone: string) {
     if (process.env.MOVEON_HEALTH_ONLY !== 'true') return;
     const passenger = normalizePhone(process.env.MOVEON_OTP_TEST_PHONE);
-    const driver =
-      process.env.MOVEON_SEARCH_PREVIEW === 'true'
-        ? normalizePhone(process.env.MOVEON_UAT_DRIVER_PHONE)
-        : null;
-    if (!otpConfigured() || (phone !== passenger && phone !== driver))
+    if (!otpConfigured() || (phone !== passenger && !trialDrivers().includes(phone)))
       throw new UnauthorizedException('This number is not enabled for testing');
   }
 

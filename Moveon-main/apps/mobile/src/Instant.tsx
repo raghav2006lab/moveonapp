@@ -1,3 +1,5 @@
+import {DriverOnboarding} from './DriverOnboarding';
+import {enableAlerts,disableAlerts,alertsOn} from './alerts';
 import {RideTools,SavedTrips,Extras,Saved} from './TripExtras';
 import {Alert} from 'react-native';
 import {gpsEnabled,startGPS,stopGPS} from './tripLocation';
@@ -29,21 +31,35 @@ const labels = {
   cancelled:'Request cancelled'
 };
 type Snapshot = Saved & {
-  paused?:boolean;testFees?:number;rewards?:{rides?:number;invited?:boolean;credit?:number}; reviews?:Review[]; wallet?:Ledger; verified?:boolean; online:boolean; minutes?:number; position?:Point;
-  trip?:Extras & {cancelFee?:number;alert?:string;review?:Review;vehicle:Mode;discount:number;remaining:number;percent?:number;fare:number;id:string;phase:keyof typeof labels;from:Place;to:Place;pin?:string};
+  sandbox?:boolean;link?:string;paused?:boolean;testFees?:number;rewards?:{rides?:number;invited?:boolean;credit?:number}; reviews?:Review[]; wallet?:Ledger; verified?:boolean; online:boolean; minutes?:number; position?:Point;
+  trip?:Extras & {checkout?:boolean;cancelFee?:number;alert?:string;review?:Review;vehicle:Mode;discount:number;remaining:number;percent?:number;fare:number;id:string;phase:keyof typeof labels;from:Place;to:Place;pin?:string};
 };
 
 export function DriverGate() {
   const {status,configured,signOut}=useAuth();
+  const [mode,selectMode]=useState('');
+  const [retry,reload]=useState(0);
+  useEffect(()=>{
+    if(status!=='signedIn')return;
+    let active=true;
+    api<{mode:string;driverApplications?:boolean}>('/health')
+      .then(r=>{if(active)selectMode(r.mode==='full'&&r.driverApplications?'applications':r.mode);})
+      .catch(()=>{if(active)selectMode('unavailable');});
+    return ()=>{active=false;};
+  },[status,retry]);
   const t=useTheme();
+  if(status==='signedIn' && mode==='applications')return <DriverOnboarding/>;
   if(configured && status==='signedOut') return <LoginScreen/>;
   return <SafeAreaView style={{flex:1,backgroundColor:t.bg}}>
     <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{padding:20,gap:16}}>
       <Text style={{color:t.primary,fontSize:26,fontWeight:'800'}}>MoveOn Driver</Text>
-      <Text style={{color:t.text}}>Test rides only · No payments or emergency services</Text>
+      <Text style={{color:t.text}}>{mode==='ride-preview'?'Test rides only · No real payments or emergency services':'Driver access'}</Text>
       {!configured ? <Text style={{color:t.text}}>Set the preview API address to sign in.</Text>
         : status==='signedIn' ? <>
-          <Panel driver/>
+          {mode==='ride-preview'?<Panel driver/>:<>
+            <Text style={{color:t.text}}>{mode?'Driver applications are unavailable on this server.':'Connecting…'}</Text>
+            <Button title="Retry" onPress={()=>reload(retry+1)}/>
+          </>}
           <Button title="Sign out" onPress={signOut}/>
         </> : <Text style={{color:t.text}}>Restoring session…</Text>}
     </ScrollView>
@@ -71,6 +87,8 @@ function Panel({driver}:{driver:boolean}) {
   const [vehicle,choose]=useState<Mode>('Cab'),[setup,expand]=useState(false);
   const [code,invite]=useState('');
   const [background,track]=useState(false);
+  const [push,enabled]=useState(false);
+  useEffect(()=>{alertsOn().then(enabled).catch(()=>{});},[]);
   const seq=useRef(0);
   const trip=state?.trip, phase=trip?.phase;
   const matched=phase==='accepted'||phase==='riding';
@@ -116,7 +134,11 @@ function Panel({driver}:{driver:boolean}) {
     try {
       const next=await api<Snapshot>('/instant',{method:'POST',
         body:{role:driver?'driver':'passenger',action,...extra}});
-      if(n===seq.current) set(next);
+      if(n===seq.current){
+        set(next);
+        if(next.link && next.link.startsWith('https://payments-test.cashfree.com/'))
+          await Linking.openURL(next.link);
+      }
     } catch(e) {
       if(n===seq.current) {report((e as Error).message);set(old=>old && {...old,position:undefined,minutes:undefined});}
     }
@@ -170,6 +192,10 @@ function Panel({driver}:{driver:boolean}) {
     {!!error && <Text accessibilityRole="alert" style={style}>{error}</Text>}
     {state?.paused && <Text style={style}>New rides paused by the test administrator</Text>}
     {!!state?.testFees && <Text style={style}>Recent simulated cancellation fees · ₹{state.testFees}</Text>}
+    <Choice text={push?'Disable push alerts':'Enable push alerts'} on={push} press={async()=>{
+      try{if(push)await disableAlerts();else await enableAlerts();enabled(!push);}
+      catch(e){report((e as Error).message);}
+    }}/>
     {!state && button('Refresh ride status','status')}
     {driver && <>
       <Button title={setup?'Close profile':'Driver profile and verification'} onPress={()=>expand(!setup)}/>
@@ -214,7 +240,14 @@ function Panel({driver}:{driver:boolean}) {
         {button('Start trip','start',!sharing||!!trip.bid||pin.length!==4)}
       </>}
       {matched && <RideTools key={trip.id} trip={trip} driver={driver} act={act} busy={busy}/>}
-      {driver && phase==='riding' && button('Complete · simulate cash received','finish')}
+      {phase==='riding' && (trip.checkout ? <>
+        <Text style={style}>Sandbox checkout · No real money. Use test details only.</Text>
+        {!driver && <>{button('Open Cashfree sandbox','pay')}{button('Verify payment','verify')}</>}
+        {driver && <Text style={style}>Waiting for payment confirmation</Text>}
+      </>:driver && <>
+        {button('Complete · simulate cash received','finish')}
+        {state?.sandbox && button('End ride · request sandbox payment','checkout')}
+      </>)}
       {phase==='waiting' && button(driver?'Decline':'Cancel ride','cancel')}
       {driver && phase==='accepted' && <Text style={style}>If you cancel, the passenger can be matched again at the original price unless a test SOS was raised.</Text>}
       {phase==='accepted' && <Button disabled={busy} title="Cancel ride"  onPress={()=>Alert.alert('Cancel test ride?',

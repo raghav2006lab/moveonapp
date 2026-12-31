@@ -1,6 +1,6 @@
 # Instant pickup preview
 
-Use the existing two-account ride preview API with migration 018 on moveon_uat. Only RidePreviewModule exposes POST /instant. One current trip is stored in PostgreSQL under a row lock. Invalid PIN attempts survive restarts. Expired GPS and trip state are pruned on the next dispatch call. Wallet entries and SOS alerts are simulated.
+Use the existing restricted ride preview API with migration 018 on moveon_uat. Only RidePreviewModule exposes POST /instant. One current trip is stored in PostgreSQL under a row lock. Invalid PIN attempts survive restarts. Expired GPS and trip state are pruned on the next dispatch call. Wallet entries and SOS alerts are simulated.
 
 From apps/mobile set EXPO_PUBLIC_API_URL to that server for both builds. Build the regular preview for the passenger and the driver EAS profile for the driver. The driver slug moveon-driver needs its own EAS project and signing credentials. For local Android builds use a clean checkout without generated native directories for each variant and run EXPO_PUBLIC_APP_VARIANT=driver npx expo run:android for the driver. Leave the variant unset for the regular app. Never reuse the passenger Firebase client file for the driver.
 
@@ -35,8 +35,18 @@ Only the driver build requests background location. Opt in per assigned trip whi
 
 ## Planning, offers and sharing
 
-The test passenger can save eight destinations and five scheduled pickup plans. Select once, daily or weekly in India time. Scheduling locks the standard test fare and does not reserve a driver. The first instant API check during the two-minute pickup window starts the search if the trip slot is free. Keep the passenger panel open or the driver online. Missed windows are skipped. Recurring plans stay active until cancelled. Removing a series does not cancel an already active ride.
+The test passenger can save eight destinations and five scheduled pickup plans. Select once, daily or weekly in India time. Scheduling locks the standard test fare and does not reserve a driver. The preview worker checks every ten seconds while the API is running. App polls also start eligible searches. The trip slot must be free and drivers need fresh GPS. Missed windows are skipped. Recurring plans stay active until cancelled. Removing a series does not cancel an already active ride.
 
 During pickup, either participant can propose a whole-rupee total within 20% of the discounted price. Only the other participant can accept. Settle or dismiss the offer before entering the PIN. An accepted change locks the total. Chat is limited to the assigned pair during pickup and travel. The last eight of up to 40 messages appear on screen. If the assigned driver cancels before departure without a test SOS, a fresh search uses the original price, excludes that driver and clears the previous conversation and PIN. WhatsApp sharing opens a route draft without the PIN or live position.
 
 A verified administrator can set or disable one promo in Live test rides. Codes are 4–16 uppercase letters or digits and discount ₹1–100, leaving a minimum total of ₹1. Each code is consumed on completion only. Promo discounts replace the welcome or invite discount for that ride.
+
+## Fleet testing and provider configuration
+
+The automated acceptance test runs a synthetic passenger and two synthetic drivers with stub OTP, push tickets and payment responses in disposable PostgreSQL. No synthetic numbers are set in shared configuration. Additional isolated preview driver accounts are optional via MOVEON_UAT_EXTRA_DRIVERS (comma-separated, nine maximum). Keep this unset for the original test pair. Never grant synthetic approval to commercial accounts. Changing the roster invalidates preview sessions. One active trip and one passenger are supported. Driver pause still applies fleet-wide.
+
+The scheduler runs only in RidePreviewModule. Set MOVEON_TRIAL_WORKER=off to disable it. It requires a running API and database. Server sleep can miss windows. Push is opt-in with MOVEON_UAT_EXPO_TOKEN on the preview server, EXPO_PUBLIC_EAS_PROJECT_ID and EXPO_PUBLIC_DRIVER_EAS_PROJECT_ID in the respective builds, Android Firebase client configuration and separate Expo credentials. No GPS, PIN or chat contents are sent. Push ticket acceptance is not proof of delivery. Background GPS is still limited to matched trips.
+
+Enable the payment-link preview only with server-side CASHFREE_SANDBOX_ID and CASHFREE_SANDBOX_SECRET. The driver chooses sandbox checkout instead of cash. The passenger opens a test payment link and taps Verify payment. Only an exact server-confirmed paid link completes that ride. The checkout cannot switch to cash mid-payment. Do not use real payment details. A failed checkout stays pending until verified or the test ride expires. No payout or live charge is made.
+
+The full API can expose commercial driver applications via MOVEON_DRIVER_APPLICATIONS=true and configured private S3 storage. This reuses the existing staff review flow for commercial vehicles. This setting does not enable production instant dispatch. Verify storage, staff accounts, upload and expiry policies before accepting documents. Preview and full deployments must remain separate.

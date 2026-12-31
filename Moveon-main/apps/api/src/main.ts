@@ -33,7 +33,7 @@ async function bootstrap() {
   const search = preview && process.env.MOVEON_SEARCH_PREVIEW === 'true';
   const testers = process.env.MOVEON_UAT_DRIVER_PHONE?.trim() ? configureRidePreview(process.env) : undefined;
   if (testers) {
-    Logger.warn('Isolated ride preview. Two test phones only. No real payments.');
+    Logger.warn('Isolated ride preview. Allowlisted test phones only. No real payments.');
   } else if (search) {
     Logger.warn('Restricted search preview. Test phone login and ride search only.');
   } else if (preview) {

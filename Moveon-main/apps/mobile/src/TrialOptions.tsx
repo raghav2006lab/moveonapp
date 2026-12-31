@@ -35,7 +35,7 @@ export function Compare({from,to,act,busy}:{from:Place;to:Place;act:Act;busy:boo
     {later?<><DeparturePicker value={at} onChange={date}/>
       <View style={{flexDirection:'row',gap:6,flexWrap:'wrap'}}>{[0,1,7].map(n=>
         <Choice key={n} text={n===0?'Once':n===1?'Daily':'Weekly'} on={days===n} press={()=>repeat(n)}/>)}</View>
-      <Text style={{color:t.sub}}>Standard fares · Keep either test app online during the two-minute pickup window. A driver must accept.</Text>
+      <Text style={{color:t.sub}}>Standard fares · Search starts at pickup time. A driver must be online and accept within two minutes.</Text>
     </>:<>
       <TextInput style={{color:t.text,padding:10,borderWidth:1,borderRadius:12,borderColor:t.border}} value={draft}
         placeholder="Promo code" placeholderTextColor={t.sub} autoCapitalize="characters" maxLength={16} onChangeText={type}/>
@@ -94,7 +94,7 @@ export function DriverSetup({verified}:{verified:boolean}){
   }).catch(e=>show(e.message));},[]);
   const style={color:t.text,padding:10,borderWidth:1,borderRadius:10,borderColor:t.border};
   return <View style={{gap:10}}>
-    <Text style={{color:t.text}}>Phone verified · {verified?'Test licence and UAT-CAR approved':'Test licence or vehicle pending'}</Text>
+    <Text style={{color:t.text}}>Phone verified · {verified?'Test licence and vehicle approved':'Test licence or vehicle pending'}</Text>
     <Text style={{color:t.sub}}>Use fictional details only. Auto and bike are simulated with the same test vehicle.</Text>
     {profile && <>
       <TextInput style={style} value={name} onChangeText={edit} placeholder="Test name" placeholderTextColor={t.sub}/>

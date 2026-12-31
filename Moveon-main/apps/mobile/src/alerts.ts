@@ -14,7 +14,8 @@ export async function disableAlerts() {
   await SecureStore.deleteItemAsync(key);
 }
 export async function enableAlerts() {
-  const projectId = process.env.EXPO_PUBLIC_EAS_PROJECT_ID;
+  const projectId = process.env.EXPO_PUBLIC_APP_VARIANT==='driver'
+    ? process.env.EXPO_PUBLIC_DRIVER_EAS_PROJECT_ID : process.env.EXPO_PUBLIC_EAS_PROJECT_ID;
   if (!projectId) throw Error('Push notifications are not configured for this build.');
   if (Platform.OS === 'android')
     await Notifications.setNotificationChannelAsync('rides', {

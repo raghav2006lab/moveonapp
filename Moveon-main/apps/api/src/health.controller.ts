@@ -9,7 +9,9 @@ export class HealthController {
 
   @Get()
   ok() {
-    return { status: 'ok', service: 'moveon-api', mode: HealthController.mode };
+    return { status: 'ok', service: 'moveon-api', mode: HealthController.mode,
+      ...(HealthController.mode==='full' && process.env.MOVEON_DRIVER_APPLICATIONS==='true' && process.env.S3_BUCKET
+        ? {driverApplications:true} : {}) };
   }
 
   @Get('ready')

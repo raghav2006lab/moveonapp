@@ -4,7 +4,7 @@ import {useTheme} from './theme';
 import {Button} from './components/Controls';
 
 export type Ledger={
-  count:number; gross:number; fees:number; due:number; planCost:number; percent:number;
+  digital?:number;count:number; gross:number; fees:number; due:number; planCost:number; percent:number;
   pass?:{name:string;until:number};
   passes:Record<string,{days:number;cost:number}>;
   history:{at:number;label:string;amount:number;fee:number;reference?:string}[];
@@ -25,7 +25,7 @@ export function TrialEarnings({wallet:w,verified,busy,act}:{
     <Text style={style}>{verified?'Test licence and vehicle verified':'Licence or vehicle verification required'}</Text>
     <Text style={style}>Net test earnings · {w.count} rides</Text>
     <Text style={{color:t.primary,fontSize:30,fontWeight:'800'}}>{money(w.gross-w.fees-w.planCost)}</Text>
-    <Text style={style}>Cash collected {money(w.gross)} · Fees {money(w.fees)}</Text>
+    <Text style={style}>Cash {money(w.gross-(w.digital||0))} · Sandbox {money(w.digital||0)} · Fees {money(w.fees)}</Text>
     <Text style={style}>Pass costs {money(w.planCost)} · Commission due {money(w.due)}</Text>
     {w.due>0 && <Button title="Simulate paying commission" disabled={busy}
       onPress={()=>confirm('Settle '+money(w.due)+'?', 'settle',{amount:w.due})}/>}

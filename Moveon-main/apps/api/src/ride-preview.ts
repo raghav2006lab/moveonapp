@@ -1,6 +1,6 @@
 import { createHmac } from 'crypto';
 import { Pool } from 'pg';
-import { normalizePhone } from './modules/auth/auth.service';
+import { normalizePhone, trialDrivers } from './modules/auth/auth.service';
 import { withTransaction } from './db/tx';
 
 // Called before Nest constructs any providers. No default database or production tokens in UAT.
@@ -22,6 +22,7 @@ export function configureRidePreview(env: NodeJS.ProcessEnv) {
     throw new Error(
       'Ride preview requires restricted search, two distinct Indian test phones, OTP, database and JWT settings',
     );
+  const drivers=trialDrivers(env);
   const db = new URL(env.DATABASE_URL);
   if (
     !['postgresql:', 'postgres:'].includes(db.protocol) ||
@@ -34,7 +35,7 @@ export function configureRidePreview(env: NodeJS.ProcessEnv) {
   env.DATABASE_URL = db.toString();
   const derive = (scope: string) =>
     createHmac('sha256', env.JWT_SECRET!)
-      .update(JSON.stringify([scope, passenger, driver]))
+      .update(JSON.stringify([scope, passenger, ...drivers]))
       .digest('hex');
   env.TRIP_OTP_SECRET = derive('uat-trip');
   env.JWT_SECRET = derive('uat-login');
@@ -42,7 +43,7 @@ export function configureRidePreview(env: NodeJS.ProcessEnv) {
   delete env.PAYMENT_WEBHOOK_SECRET;
   delete env.EXPO_ACCESS_TOKEN;
   env.OUTBOX_WORKER = 'off';
-  return { passenger, driver };
+  return { passenger, driver, ...Object.fromEntries(drivers.slice(1).map((n,i)=>[`extra${i}`,n])) };
 }
 
 export async function seedRidePreview(pool: Pool, phones: { passenger: string; driver: string }) {
@@ -53,13 +54,23 @@ export async function seedRidePreview(pool: Pool, phones: { passenger: string; d
     if (check.rows[0]?.db !== 'moveon_uat' || !check.rows[0].ready)
       throw new Error('Refusing to seed outside migrated moveon_uat');
     await c.query('SELECT pg_advisory_xact_lock(529841)');
-    const existing = await c.query('SELECT phone FROM users');
+    const existing = await c.query("SELECT phone, is_demo AND EXISTS(SELECT 1 FROM documents d WHERE d.user_id=users.id AND d.storage_key='uat/fleet/'||users.id::text) AS extra FROM users");
     const prior = await c.query(
       "SELECT phone FROM users JOIN vehicles ON users.id=vehicles.owner_id WHERE registration_number='UAT-CAR'",
     );
     if (prior.rows.length && prior.rows[0].phone !== phones.driver) throw new Error('Use the original UAT driver');
-    if (existing.rows.some((row) => ![phones.driver, phones.passenger].includes(row.phone)))
+    if (existing.rows.some((row) => ![phones.driver,phones.passenger].includes(row.phone) && !row.extra))
       throw new Error('Use the original UAT tester pair');
+    for(const [key,phone] of Object.entries(phones)){
+      if(!key.startsWith('extra')) continue;
+      const {rows}=await c.query("INSERT INTO users(phone,full_name,is_demo) VALUES($1,$2,true) ON CONFLICT(phone) DO UPDATE SET phone=EXCLUDED.phone WHERE users.is_demo RETURNING id",[phone,'Test fleet '+key]);
+      if(!rows.length)throw Error('Refusing to convert a real account');
+      const id=rows[0].id;
+      await c.query("INSERT INTO vehicles(owner_id,vehicle_type,registration_number,seats,status) VALUES($1,'CAR',$2,4,'VERIFIED') ON CONFLICT DO NOTHING",[id,'UAT-'+id.slice(0,8)]);
+      await c.query(`INSERT INTO documents(user_id,doc_type,storage_key,status,expires_on)
+        SELECT $1,'LICENCE',$2,'VERIFIED',CURRENT_DATE+365
+        WHERE NOT EXISTS(SELECT 1 FROM documents WHERE user_id=$1 AND doc_type='LICENCE')`,[id,'uat/fleet/'+id]);
+    }
     const driver = (
       await c.query(
         "INSERT INTO users(phone,full_name,is_demo) VALUES($1,'Test driver',true) ON CONFLICT(phone) DO UPDATE SET is_demo=true RETURNING id",

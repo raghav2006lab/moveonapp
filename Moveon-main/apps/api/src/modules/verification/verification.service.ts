@@ -43,6 +43,8 @@ export class VerificationService {
     const reg = String(b?.registrationNumber ?? '').toUpperCase().replace(/[\s-]/g, '');
     if (!REG_RE.test(reg) && !BH_RE.test(reg)) throw new BadRequestException('Enter a valid registration number');
     if (!['CAR', 'SUV', 'VAN', 'MINIBUS', 'BIKE', 'AUTO'].includes(b?.vehicleType)) throw new BadRequestException('Unknown vehicle type');
+    if(b.isCommercial && (await this.pool.query('SELECT 1 FROM users WHERE id=$1 AND flagged_duplicate',[userId])).rowCount)
+      throw new ForbiddenException('Duplicate account review required before commercial registration');
     if (!Number.isInteger(b.seats) || b.seats < 2 || b.seats > 20) throw new BadRequestException('Seats must be 2-20 including the driver');
     if(b.vehicleType==='AUTO' && (!b.isCommercial||b.seats>4)) throw new BadRequestException('Auto requires commercial registration and at most 4 seats');
     if (b.vehicleType === 'BIKE' && (b.isCommercial || b.seats !== 2)) throw new BadRequestException('A bike has 2 seats and cannot be listed as commercial here');
@@ -96,6 +98,8 @@ export class VerificationService {
   async requestRole(userId: string, role: string) {
     if (!(PUBLISHER_ROLES as readonly string[]).includes(role)) throw new BadRequestException('This role cannot be requested');
     return withTransaction(this.pool, async (c) => {
+      if(role==='TAXI_DRIVER' && (await c.query('SELECT 1 FROM users WHERE id=$1 AND flagged_duplicate',[userId])).rowCount)
+        throw new ForbiddenException('Account review required before driver approval');
       await c.query(`INSERT INTO user_roles (user_id, role, status) VALUES ($1,$2,'NOT_SUBMITTED') ON CONFLICT DO NOTHING`, [userId, role]);
       await this.recomputeUser(c, userId);
       const r = await c.query(`SELECT status FROM user_roles WHERE user_id=$1 AND role=$2`, [userId, role]);
@@ -143,12 +147,14 @@ export class VerificationService {
     const ud = await c.query(`SELECT id, doc_type, status, to_char(expires_on,'YYYY-MM-DD') AS expires_on, created_at FROM documents WHERE user_id=$1 AND vehicle_id IS NULL AND doc_type IN ('ID','LICENCE')`, [userId]);
     const personal = latestPerType(ud.rows);
     const personalStatus = rollup(['ID', 'LICENCE'], personal);
-    const roles = await c.query(`SELECT role FROM user_roles WHERE user_id=$1 AND role = ANY($2)`, [userId, PUBLISHER_ROLES]);
+    const roles = await c.query(`SELECT role FROM user_roles WHERE user_id=$1 AND role IN ($2,$3,$4)`, [userId, ...PUBLISHER_ROLES]);
     for (const { role } of roles.rows) {
       const hasVehicle = verifiedVehicles.some((v) => vehicleMatches(role, v));
       let status = personalStatus === 'VERIFIED' && hasVehicle ? 'VERIFIED' : personalStatus === 'VERIFIED' ? 'PENDING' : personalStatus;
       if (status === 'PENDING' && personalStatus === 'VERIFIED' && !veh.rows.some((v) => vehicleMatches(role, v))) status = 'NOT_SUBMITTED';
-      await c.query(`UPDATE user_roles SET status=$3, granted_at = CASE WHEN $3='VERIFIED' AND granted_at IS NULL THEN now() ELSE granted_at END WHERE user_id=$1 AND role=$2`, [userId, role, status]);
+      if(role==='TAXI_DRIVER' && status==='VERIFIED' && (await c.query('SELECT 1 FROM users WHERE id=$1 AND flagged_duplicate',[userId])).rowCount)
+        status='PENDING';
+      await c.query(`UPDATE user_roles SET status=$3::verification_status, granted_at = CASE WHEN $3::verification_status='VERIFIED' AND granted_at IS NULL THEN now() ELSE granted_at END WHERE user_id=$1 AND role=$2`, [userId, role, status]);
     }
   }
 }

@@ -7,7 +7,7 @@ const { pgcrypto } = require('@electric-sql/pglite/contrib/pgcrypto');
 const load = (p) => require('../dist/apps/api/src/' + p);
 
 // Disposable database and loopback only. Never inherit provider keys from a developer's shell.
-async function setup(t, preview = false) {
+async function setup(t, preview = false, extra = "") {
   const original = process.env;
   process.env = {
     NODE_ENV: 'test',
@@ -26,6 +26,7 @@ async function setup(t, preview = false) {
       MOVEON_HEALTH_ONLY: 'true',
       MOVEON_OTP_TEST_PHONE: '9000000000',
       MOVEON_UAT_DRIVER_PHONE: '9000000001',
+      MOVEON_UAT_EXTRA_DRIVERS: extra,
       TWOFACTOR_API_KEY: 'stub',
       PAYMENT_WEBHOOK_SECRET: randomUUID(),
     };
@@ -117,7 +118,7 @@ async function setup(t, preview = false) {
     );
     return data;
   }
-  return { api, accounts, id, sql, codes, phones,url };
+  return { api, accounts, id, sql, codes, phones,url, app };
 }
 test('MoveOn role acceptance over HTTP', async (t) => {
   const { api, accounts, id, sql, codes } = await setup(t);
@@ -180,6 +181,19 @@ test('MoveOn role acceptance over HTTP', async (t) => {
       );
       await api(role, 'admin/chats/support', null, ['ADMIN', 'SUPPORT'].includes(role) ? 200 : 403);
     }
+  });
+  await t.test('commercial application requires documents and rejects duplicate registration',async()=>{
+    const car={vehicleType:'CAR',registrationNumber:'CH 01 AB 7462',isCommercial:true,seats:4};
+    await sql('UPDATE users SET flagged_duplicate=true WHERE id=$1',[accounts.SUPPORT.userId]);
+    await api('SUPPORT','vehicles',car,403);
+    await api('SUPPORT','verification/roles',{role:'TAXI_DRIVER'},403);
+    await sql('UPDATE users SET flagged_duplicate=false WHERE id=$1',[accounts.SUPPORT.userId]);
+    await api('SUPPORT','vehicles',car);
+    await api('PASSENGER','vehicles',{...car,registrationNumber:'ch01-ab7462'},409);
+    const result=await api('SUPPORT','verification/roles',{role:'TAXI_DRIVER'});
+    assert.notEqual(result.status,'VERIFIED');
+    assert.ok(result.requirements.vehicle.includes('PERMIT'));
+    await api('SUPPORT','instant',{role:'driver',action:'status'},404);
   });
   const cityId = await id("INSERT INTO cities(name,state,active) VALUES('Delhi','Delhi',true) RETURNING id");
   await sql("UPDATE users SET full_name='Test user', email=id::text||'@example.org'");
@@ -509,4 +523,74 @@ test('trial pass eligibility locks at acceptance and pricing locks at request',(
     assert.ok(next.fare>=200);
     assert.equal(d.run(true,{action:'accept',id:next.id},end+4).trip.percent,15);
   }
+});
+
+test('synthetic fleet: scheduled offer, notification, handoff, payment verification and privacy',async t=>{
+  const {api,accounts,sql,codes,phones,app}=await setup(t,true,'9000000002');
+  const {trialDrivers}=load('modules/auth/auth.service');
+  assert.throws(()=>trialDrivers({...process.env,MOVEON_UAT_EXTRA_DRIVERS:'+91 9000000001'}));
+  assert.throws(()=>trialDrivers({...process.env,MOVEON_UAT_EXTRA_DRIVERS:phones.passenger}));
+  for(const [role,phone] of Object.entries(phones)){
+    await api(null,'auth/otp/request',{phone});
+    accounts[role]=await api(null,'auth/otp/verify',{phone,code:codes.get(phone)});
+  }
+  const call=(who,action,b={},expected=201)=>api(who,'instant',{role:who==='passenger'?'passenger':'driver',action,...b},expected);
+  const from={lat:30.75,lng:76.76,name:'Gate 1'},to={...from,lat:30.77,name:'Gate 2'};
+  await sql('UPDATE users SET flagged_duplicate=true WHERE id=$1',[accounts.extra0.userId]);
+  await call('extra0','location',{position:to},403);
+  await sql('UPDATE users SET flagged_duplicate=false WHERE id=$1',[accounts.extra0.userId]);
+  await call('extra0','location',{position:to});
+  await call('driver','location',{position:from});
+  await api('driver','community/device',{token:'ExpoPushToken[test-driver]'});
+  await call('passenger','schedule',{from,to,days:0,at:Date.now()+120000});
+  await sql("UPDATE instant_trial SET state=jsonb_set(state,'{plans,0,at}',to_jsonb($1::bigint))",[Date.now()-1000]);
+  process.env.MOVEON_UAT_EXPO_TOKEN='stub';
+  let pushes=0,created=false,amount,reference,paid=0;
+  t.mock.method(globalThis,'fetch',async(url,opts)=>{
+    if(url==='https://exp.host/--/api/v2/push/send'){
+      pushes++;
+      assert.equal(JSON.parse(opts.body)[0].to,'ExpoPushToken[test-driver]');
+      return Response.json({data:[{status:'ok'}]});
+    }
+    assert.ok(url.startsWith('https://sandbox.cashfree.com/pg/links'));
+    if(opts.method==='POST'){
+      const input=JSON.parse(opts.body);
+      amount=input.link_amount;reference=input.link_id;created=true;
+    }
+    if(!created)return new Response('',{status:404});
+    return Response.json({link_id:reference,link_currency:'INR',link_amount:amount,link_amount_paid:paid,
+      link_status:paid?'PAID':'ACTIVE',link_url:'https://payments-test.cashfree.com/links/mock'});
+  });
+  const worker=app.get(load('trial-worker').TrialWorker);
+  await worker.tick();
+  await worker.tick();
+  assert.equal(pushes,1);
+  const {id,fare}= (await call('driver','status')).trip;
+  assert.equal((await call('extra0','status')).trip,undefined);
+  await call('driver','cancel',{id});
+  await call('extra0','accept',{id});
+  const pin=(await call('passenger','status')).trip.pin;
+  await call('extra0','start',{id,pin});
+  await call('extra0','checkout',{id},400);
+  process.env.CASHFREE_SANDBOX_ID='stub';process.env.CASHFREE_SANDBOX_SECRET='stub';
+  await call('extra0','checkout',{id});
+  await call('extra0','finish',{id,paymentVerified:true},400);
+  assert.ok((await call('passenger','pay',{id,amount:1})).link);
+  assert.equal(amount,fare);
+  await call('passenger','verify',{id,paid:true},400);
+  paid=amount-1;
+  await call('passenger','verify',{id},400);
+  paid=amount;
+  const done=await call('passenger','verify',{id});
+  assert.equal(done.trip.phase,'completed');
+  assert.equal(done.wallet,undefined);
+  await call('passenger','verify',{id},400);
+  await call('passenger','review',{id,stars:5,comment:'Test trip'});
+  const driver=await call('extra0','status');
+  assert.equal(driver.wallet.digital,fare*100);
+  assert.equal(driver.wallet.due,0);
+  assert.equal(driver.wallet.count,1);
+  assert.equal(driver.reviews.length,1);
+  assert.equal((await call('driver','status')).reviews,undefined);
+  assert.equal((await call('driver','status')).wallet.count,0);
 });

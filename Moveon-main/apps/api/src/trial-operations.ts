@@ -3,7 +3,7 @@ import type {TrialDispatch} from './instant';
 
 type Actor='driver'|'passenger';
 type Incident={id:string;ride:string;at:number;actor:Actor;ack?:number;resolved?:number};
-type Charge={ride:string;actor:Actor;amount:number;at:number;waived?:number};
+type Charge={owner?:string;ride:string;actor:Actor;amount:number;at:number;waived?:number};
 export type Ops={
   alerts?:Incident[]; charges?:Charge[]; paused?:Partial<Record<Actor,boolean>>;
 };

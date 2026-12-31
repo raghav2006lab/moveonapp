@@ -42,7 +42,7 @@ export default function Operations(){
   const t=data?.trip,p=t?.position,w=data?.totals;
   return <>
     <h2>Live test rides</h2>
-    <p className="note">Two-account preview · Refreshes every 5 seconds · No emergency dispatch or real charges</p>
+    <p className="note">Fleet preview · Refreshes every 5 seconds · No emergency dispatch or real charges</p>
     {error && <p role="alert">{error}</p>}
     {!data&&!error&&<p>Connecting…</p>}
     {data&&w&&<>
@@ -62,7 +62,7 @@ export default function Operations(){
           Driver location · {p.lat.toFixed(5)}, {p.lng.toFixed(5)}</a>:<small>No fresh matched GPS</small>}
       </section>
       <h3>All-time test earnings</h3>
-      <div className="grid">{Object.entries({'Completed rides':w.rides,'Cash collected':money(w.gross),
+      <div className="grid">{Object.entries({'Completed rides':w.rides,'Total collected':money(w.gross),
         'Driver net':money(w.gross-w.fees-w.passes),'Commission':money(w.fees),
         'Pass sales':money(w.passes),'Commission due':money(w.due)}).map(([label,value])=>
         <div className="card" key={label}><small>{label}</small><strong>{value}</strong></div>)}</div>

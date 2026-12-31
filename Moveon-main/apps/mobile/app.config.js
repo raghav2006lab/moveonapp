@@ -6,7 +6,8 @@ module.exports = ({ config }) => {
         isIosBackgroundLocationEnabled:true,
         locationAlwaysAndWhenInUsePermission:'Optionally share your location with the rider during an active test trip while navigating.'}]:p);
     return {...config, plugins, name:'MoveOn Driver', slug:'moveon-driver', scheme:'moveon-driver',
-      android:{...config.android,package:'com.moveon.driver'},
+      android:{...config.android,package:'com.moveon.driver',
+        ...(process.env.DRIVER_GOOGLE_SERVICES_JSON?{googleServicesFile:process.env.DRIVER_GOOGLE_SERVICES_JSON}:{})},
       ios:{...config.ios,bundleIdentifier:'com.moveon.driver'}};
   }
   const iosClientId = process.env.EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID;

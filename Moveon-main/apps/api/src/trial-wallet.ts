@@ -8,7 +8,7 @@ export const defaults = {base:30, perKm:12, minimum:50, percent:10};
 export type Pricing = typeof defaults;
 type Entry = {at:number; label:string; amount:number; fee:number; reference?:string};
 export type Wallet = {
-  gross:number; fees:number; due:number; planCost:number; count:number;
+  digital?:number; gross:number; fees:number; due:number; planCost:number; count:number;
   pass?:{name:keyof typeof passes; until:number}; history:Entry[];
 };
 export function empty():Wallet {
@@ -33,11 +33,12 @@ export function manage(w:Wallet,body:any,now:number) {
     w.due=0;
   } else throw Error('Invalid wallet action');
 }
-export function complete(w:Wallet,id:string,amount:number,percent:number,now:number) {
+export function complete(w:Wallet,id:string,amount:number,percent:number,now:number,digital=false) {
   const fee=Math.round(amount*percent/100);
   w.count++;
   w.gross+=amount;
   w.fees+=fee;
-  w.due+=fee;
-  record(w,{at:now,label:'Cash ride',amount,fee,reference:id});
+  if(digital)w.digital=(w.digital??0)+amount;
+  else w.due+=fee;
+  record(w,{at:now,label:digital?'Cashfree sandbox':'Cash ride',amount,fee,reference:id});
 }

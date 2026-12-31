@@ -7,7 +7,7 @@ import { randomInt, randomUUID } from 'node:crypto';
 type Point = {lat:number; lng:number};
 type Stop = Point & {name:string};
 type Trip = Conversation & {
-  originalPercent?:number; originalFare?:number; promo?:string;
+  checkout?:boolean; originalPercent?:number; originalFare?:number; promo?:string;
   acceptedAt?:number; vehicle?:Mode; discount?:number; review?:Feedback; fare?:number; percent?:number; declined?:string[]; assigned?:string; id:string; from:Stop; to:Stop; pin:string; attempts:number;
   phase:'waiting'|'accepted'|'riding'|'completed'|'cancelled'; until:number;
 };
@@ -22,7 +22,7 @@ function stop(p:any):Stop {
 }
 
 type Fix = {vehicle?:Mode;position:Point; seen:number};
-type State = Plans & Ops & {rewards?:Rewards; reviews?:Feedback[];pricing?:Pricing; wallets?:Record<string,Wallet>; trip?:Trip; drivers?:Record<string,Fix>};
+type State = Plans & Ops & {rewards?:Rewards; byDriver?:Record<string,Feedback[]>;reviews?:Feedback[];pricing?:Pricing; wallets?:Record<string,Wallet>; trip?:Trip; drivers?:Record<string,Fix>};
 
 function km(a:Point,b:Point) {
   const r=Math.PI/180;
@@ -34,7 +34,7 @@ function km(a:Point,b:Point) {
 export class TrialDispatch {
   constructor(public state:State={}) {}
 
-  run(driver:boolean, body:any, now=Date.now(), uid='test') {
+  run(driver:boolean, body:any, now=Date.now(), uid='test', paymentVerified=false) {
     const action=body?.action;
     const rates=this.state.pricing??defaults;
     const rewards=this.state.rewards??={};
@@ -81,7 +81,8 @@ export class TrialDispatch {
       this.state.plans=this.state.plans?.filter(p=>p.id!==body.planId);
     }else if(!driver && action==='review' && trip?.phase==='completed' && trip.id===body.id && !trip.review){
       trip.review=feedback(body);
-      this.state.reviews=[trip.review,...(this.state.reviews??[])].slice(0,30);
+      const reviews=this.state.byDriver??={};
+      if(trip.assigned)reviews[trip.assigned]=[trip.review,...(reviews[trip.assigned]??[])].slice(0,30);
     } else if(!driver && action==='invite' && !active && !rewards.invited && !rewards.rides){
       if(body.code!=='TRIAL20') throw Error('Invalid driver invite');
       rewards.invited=true;
@@ -125,7 +126,7 @@ export class TrialDispatch {
         else {
           const amount=fee(this.state,now);
           if(amount && body.confirmFee!==amount) throw Error('Confirm the updated test cancellation fee');
-          if(amount)this.state.charges=[{ride:trip.id,actor,amount,at:now} as const,...(this.state.charges??[])].slice(0,50);
+          if(amount)this.state.charges=[{ride:trip.id,actor,amount,at:now,owner:uid} as const,...(this.state.charges??[])].slice(0,50);
           if(driver && !this.state.alerts?.some(a=>a.ride===trip.id)){
             // A new request keeps the passenger's original quote, never the previous chat or PIN.
             this.state.trip={id:randomUUID(),from:trip.from,to:trip.to,vehicle:trip.vehicle,
@@ -154,8 +155,11 @@ export class TrialDispatch {
         }
         trip.phase='riding';
         trip.until=now+14400000;
+      } else if(driver && action==='checkout' && trip.phase==='riding') {
+        trip.checkout=true;
       } else if(driver && action==='finish' && trip.phase==='riding') {
-        complete(wallet!,trip.id,100*((trip.fare??quote(trip.from,trip.to))-(trip.discount??0)),trip.percent??rates.percent,now);
+        if(!!trip.checkout!==paymentVerified)throw Error('Verify sandbox payment first');
+        complete(wallet!,trip.id,100*((trip.fare??quote(trip.from,trip.to))-(trip.discount??0)),trip.percent??rates.percent,now,paymentVerified);
         rewards.rides=(rewards.rides??0)+1;
         if(trip.promo)(this.state.used??=[]).push(trip.promo);
         else if(trip.discount){
@@ -177,17 +181,17 @@ export class TrialDispatch {
     const visible=!driver || selected===uid;
     return {
       paused:!!this.state.paused?.[actor],
-      testFees:(this.state.charges??[]).filter(c=>c.actor===actor&&!c.waived).reduce((n,c)=>n+c.amount,0),
+      testFees:(this.state.charges??[]).filter(c=>c.actor===actor&&(!driver||c.owner===uid)&&!c.waived).reduce((n,c)=>n+c.amount,0),
       plans:driver?undefined:this.state.plans,favourites:driver?undefined:this.state.favourites,
       choices,rewards:driver?undefined:rewards,
-      reviews:driver?this.state.reviews:undefined,
+      reviews:driver?this.state.byDriver?.[uid]:undefined,
       wallet:wallet?{...wallet,passes,percent:rates.percent,
         pass:wallet.pass && wallet.pass.until>now?wallet.pass:undefined}:undefined,
       online:driver?!!drivers[uid]:!!Object.keys(drivers).length,
       position:visible?position:undefined,
       minutes:visible && distance!==undefined ? Math.max(1,Math.ceil(distance*1.25*60/22)):undefined,
       trip:t && visible ? {
-        radius:t.phase==='waiting'?radius(t):undefined,
+        checkout:t.checkout,radius:t.phase==='waiting'?radius(t):undefined,
         messages:matched?t.messages:undefined,bid:matched?t.bid:undefined,agreed:t.agreed,
         cancelFee:fee(this.state,now),
         alert:this.state.alerts?.filter(a=>a.actor===actor&&a.ride===t.id).map(a=>a.resolved?'Resolved':a.ack?'Acknowledged':'Open')[0],
