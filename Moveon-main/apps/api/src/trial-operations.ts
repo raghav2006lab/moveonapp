@@ -22,6 +22,14 @@ export function fee(s:State,now:number){
 }
 export function control(s:State,body:any,now:number){
   const action=body?.action;
+  if(action==='promo'){
+    if(body.disable===true){delete s.promo;return;}
+    if(typeof body.code!=='string'||! /^[A-Z0-9]{4,16}$/.test(body.code)||body.code==='TRIAL20'||
+       s.used?.includes(body.code)||!Number.isInteger(body.amount)||body.amount<1||body.amount>100)
+      throw Error('Use a new 4–16 character code and ₹1–100');
+    s.promo={code:body.code,amount:body.amount};
+    return;
+  }
   if(action==='pause'||action==='resume'){
     const actor:Actor=body.actor;
     if(actor!=='driver'&&actor!=='passenger') throw Error('Select an account');
@@ -48,7 +56,7 @@ export function overview(s:State,now:number){
     gross:a.gross+w.gross,fees:a.fees+w.fees,passes:a.passes+w.planCost,
     due:a.due+w.due,rides:a.rides+w.count
   }),{gross:0,fees:0,passes:0,due:0,rides:0});
-  return {totals,paused:s.paused??{},alerts:s.alerts??[],charges:s.charges??[],
+  return {totals,promo:s.promo,paused:s.paused??{},alerts:s.alerts??[],charges:s.charges??[],
     online:Object.values(s.drivers??{}).some(x=>now-x.seen<30000),
     trip:t?{id:t.id,phase:t.phase,vehicle:t.vehicle??'Cab',pickup:t.from.name,drop:t.to.name,
       fare:(t.fare??0)-(t.discount??0),position:assigned&&now-assigned.seen<30000?assigned.position:undefined}:undefined};

@@ -1,3 +1,4 @@
+import {RideTools,SavedTrips,Extras,Saved} from './TripExtras';
 import {Alert} from 'react-native';
 import {gpsEnabled,startGPS,stopGPS} from './tripLocation';
 import {Compare,Countdown,Rating,DriverSetup,Mode,modes,Review} from './TrialOptions';
@@ -21,15 +22,15 @@ import type {Place} from './places';
 
 type Point = Pick<Place,'lat'|'lng'>;
 const labels = {
-  waiting:'Finding a driver within 5 km · up to 2 min',
+  waiting:'Looking for a driver',
   accepted:'Driver on the way',
   riding:'Trip in progress',
   completed:'Trip complete · no payment due',
   cancelled:'Request cancelled'
 };
-type Snapshot = {
+type Snapshot = Saved & {
   paused?:boolean;testFees?:number;rewards?:{rides?:number;invited?:boolean;credit?:number}; reviews?:Review[]; wallet?:Ledger; verified?:boolean; online:boolean; minutes?:number; position?:Point;
-  trip?:{cancelFee?:number;alert?:string;review?:Review;vehicle:Mode;discount:number;remaining:number;percent?:number;fare:number;id:string;phase:keyof typeof labels;from:Place;to:Place;pin?:string};
+  trip?:Extras & {cancelFee?:number;alert?:string;review?:Review;vehicle:Mode;discount:number;remaining:number;percent?:number;fare:number;id:string;phase:keyof typeof labels;from:Place;to:Place;pin?:string};
 };
 
 export function DriverGate() {
@@ -135,7 +136,7 @@ function Panel({driver}:{driver:boolean}) {
         share(true);
       } else {
         if(action==='offline') share(false);
-        await send(action,{...extra,id:trip?.id,...(action==='request'?{from,to}:{}),...(action==='start'?{pin}:{})});
+        await send(action,{...extra,id:trip?.id,...(action==='request'||action==='schedule'?{from,to}:{}),...(action==='start'?{pin}:{})});
       }
     } finally {locked.current=false;wait(false);}
   }
@@ -181,6 +182,7 @@ function Panel({driver}:{driver:boolean}) {
     </>}
     {trip && <>
       <Text style={{...style,fontWeight:'800'}}>{driver && phase==='waiting'?'New pickup request':labels[trip.phase]}</Text>
+      {phase==='waiting' && <Text style={style}>Search radius · {trip.radius} km</Text>}
       {phase==='waiting' && <Countdown key={trip.id} seconds={trip.remaining}/>}
       <Text style={style}>{trip.vehicle} · {trip.from.name} → {trip.to.name}</Text>
       <Text style={style}>Test fare · ₹{trip.fare-trip.discount} {trip.discount?`(₹${trip.discount} saved)`:''}</Text>
@@ -209,11 +211,13 @@ function Panel({driver}:{driver:boolean}) {
         <TextInput value={pin} onChangeText={enter} maxLength={4} keyboardType="number-pad"
           placeholder="Passenger PIN" placeholderTextColor={t.sub}
           style={{...style,padding:14,borderWidth:1,borderColor:t.border,borderRadius:12}}/>
-        {button('Start trip','start',!sharing||pin.length!==4)}
+        {button('Start trip','start',!sharing||!!trip.bid||pin.length!==4)}
       </>}
+      {matched && <RideTools key={trip.id} trip={trip} driver={driver} act={act} busy={busy}/>}
       {driver && phase==='riding' && button('Complete · simulate cash received','finish')}
       {phase==='waiting' && button(driver?'Decline':'Cancel ride','cancel')}
-      {phase==='accepted' && <Button disabled={busy} title="Cancel ride" onPress={()=>Alert.alert('Cancel test ride?',
+      {driver && phase==='accepted' && <Text style={style}>If you cancel, the passenger can be matched again at the original price unless a test SOS was raised.</Text>}
+      {phase==='accepted' && <Button disabled={busy} title="Cancel ride"  onPress={()=>Alert.alert('Cancel test ride?',
         trip.cancelFee?'Simulated cancellation fee ₹'+trip.cancelFee:'No fee now. A ₹25 test fee applies after two minutes unless a test SOS was raised.',
         [{text:'Keep ride',style:'cancel'},{text:'Cancel ride',onPress:()=>act('cancel',{confirmFee:trip.cancelFee||0})}])}/>}
     </>}
@@ -221,8 +225,11 @@ function Panel({driver}:{driver:boolean}) {
     {driver && state?.wallet && <TrialEarnings wallet={state.wallet} verified={!!state.verified} busy={busy} act={act}/>}
     {!driver && state && idle && <>
       <Text style={style}>{state.online?'Test driver online':'Driver offline · requests expire after 2 minutes'}</Text>
+      <SavedTrips state={state} drop={drop} act={act} busy={busy}/>
       <PlaceField label="Pickup" value={from} onChange={pick}/>
       <PlaceField label="Drop" value={to} onChange={drop}/>
+      {to && !state.favourites?.some(p=>p.lat===to.lat&&p.lng===to.lng) &&
+        <Choice text="☆ Save destination" on={false} press={()=>act('favourite',{place:to})}/>}
       {from && to && <RoutePreview points={[from,to]}/>}
       {!state.rewards?.rides && !state.rewards?.invited && <>
         <TextInput placeholder="Driver invite code" placeholderTextColor={t.sub} style={style} value={code} onChangeText={invite}/>

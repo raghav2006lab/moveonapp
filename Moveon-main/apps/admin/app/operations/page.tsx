@@ -3,6 +3,7 @@ import {useEffect,useState,useRef} from 'react';
 import {useAdmin} from '../Session';
 
 type Data={
+  promo?:{code:string;amount:number};
   totals:{gross:number;fees:number;passes:number;due:number;rides:number};
   paused:Record<string,boolean>;online:boolean;
   alerts:{id:string;actor:string;ride:string;at:number;ack?:number;resolved?:number}[];
@@ -15,6 +16,7 @@ const path='instant-pricing/operations';
 export default function Operations(){
   const request=useAdmin();
   const [data,set]=useState<Data>(),[error,report]=useState(''),[busy,wait]=useState(false);
+  const [code,type]=useState(''),[amount,price]=useState('20');
   const version=useRef(0);
   useEffect(()=>{
     if(busy)return;
@@ -69,6 +71,13 @@ export default function Operations(){
         {['passenger','driver'].map(actor=><button key={actor} disabled={busy}
           onClick={()=>act({action:data.paused[actor]?'resume':'pause',actor})}>
           {data.paused[actor]?'Resume':'Pause'} {actor}</button>)}
+      </section>
+      <section className="card"><h3>Instant ride promo</h3>
+        <p>{data.promo?data.promo.code+' · ₹'+data.promo.amount+' off':'No active code'} · One use per test passenger</p>
+        <input placeholder="Code" maxLength={16} value={code} onChange={e=>type(e.target.value.toUpperCase())}/>
+        <input type="number" aria-label="Discount in rupees" value={amount} onChange={e=>price(e.target.value)}/>
+        <button disabled={busy||!code} onClick={()=>act({action:'promo',code,amount:Number(amount)})}>Set active code</button>
+        {data.promo && <button disabled={busy} onClick={()=>act({action:'promo',disable:true})}>Disable</button>}
       </section>
       <section className="card"><h3>Recent cancellation fees</h3>
         {!data.charges.length&&<small>No test fees</small>}

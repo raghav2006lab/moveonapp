@@ -1,3 +1,4 @@
+import {DeparturePicker} from './components/DeparturePicker';
 import React,{useEffect,useState} from 'react';
 import {View,Text,TextInput,Pressable} from 'react-native';
 import {Button,Choice} from './components/Controls';
@@ -14,17 +15,34 @@ export function Compare({from,to,act,busy}:{from:Place;to:Place;act:Act;busy:boo
   const t=useTheme();
   const [offers,set]=useState<Offer[]>([]),[error,report]=useState('');
   const [apply,toggle]=useState(false),[selected,pick]=useState<Mode>('Cab');
+  const [later,plan]=useState(false),[at,date]=useState(()=>new Date(Date.now()+3600000)),[days,repeat]=useState(0);
+  const [draft,type]=useState(''),[code,redeem]=useState('');
   const [retry,refresh]=useState(0);
   useEffect(()=>{
     let live=true;
     report('');set([]);
-    api<{choices:Offer[]}>('/instant',{method:'POST',body:{role:'passenger',action:'quotes',from,to}})
+    api<{choices:Offer[]}>('/instant',{method:'POST',body:{role:'passenger',action:'quotes',from,to,code}})
       .then(r=>{if(live)set(r.choices);}).catch(e=>{if(live)report(e.message);});
     return ()=>{live=false;};
-  },[from,to,retry]);
+  },[from,to,retry,code]);
   const current=offers.find(o=>o.vehicle===selected);
   const price=(o:Offer)=>o.fare-(apply?o.discount:0);
   return <View style={{gap:10}}>
+    <View style={{flexDirection:'row',gap:8}}>
+      <Choice text="Now" on={!later} press={()=>plan(false)}/>
+      <Choice text="Schedule" on={later} press={()=>{plan(true);toggle(false);redeem('');}}/>
+    </View>
+    {later?<><DeparturePicker value={at} onChange={date}/>
+      <View style={{flexDirection:'row',gap:6,flexWrap:'wrap'}}>{[0,1,7].map(n=>
+        <Choice key={n} text={n===0?'Once':n===1?'Daily':'Weekly'} on={days===n} press={()=>repeat(n)}/>)}</View>
+      <Text style={{color:t.sub}}>Standard fares · Keep either test app online during the two-minute pickup window. A driver must accept.</Text>
+    </>:<>
+      <TextInput style={{color:t.text,padding:10,borderWidth:1,borderRadius:12,borderColor:t.border}} value={draft}
+        placeholder="Promo code" placeholderTextColor={t.sub} autoCapitalize="characters" maxLength={16} onChangeText={type}/>
+      <Choice text={code?'Remove '+code:'Apply promo'} on={!!code} press={()=>{
+        const next=code?'':draft.trim().toUpperCase();redeem(next);toggle(!!next);
+      }}/>
+    </>}
     <Text style={{color:t.text,fontWeight:'700'}}>{error||(!current?'Comparing fares…':'Choose a test ride')}</Text>
     {offers.map(o=><Pressable key={o.vehicle} accessibilityRole="radio"
       accessibilityState={{checked:o.vehicle===selected}} onPress={()=>pick(o.vehicle)}
@@ -33,9 +51,9 @@ export function Compare({from,to,act,busy}:{from:Place;to:Place;act:Act;busy:boo
       <Text style={{color:t.text,fontWeight:'700'}}>{o.vehicle} · {o.vehicle==='Cab'?4:o.vehicle==='Auto'?3:1} seats</Text>
       <Text style={{color:t.primary,fontWeight:'800'}}>₹{price(o)}</Text>
     </Pressable>)}
-    {!!current?.discount && <Choice text={'Use ₹'+current.discount+' test discount'} on={apply} press={()=>toggle(!apply)}/>}
-    {current && <Button disabled={busy} title={'Request '+selected+' · ₹'+price(current)}
-      onPress={()=>act('request',{vehicle:selected,apply,total:price(current)})}/>}
+    {!later && !code && !!current?.discount && <Choice text={'Use ₹'+current.discount+' test discount'} on={apply} press={()=>toggle(!apply)}/>}
+    {current && <Button disabled={busy} title={(later?'Schedule ':'Request ')+selected+' · ₹'+price(current)}
+      onPress={()=>act(later?'schedule':'request',{vehicle:selected,apply,total:price(current),code,at:at.getTime(),days})}/>}
     <Button disabled={busy} title="Refresh fares" onPress={()=>refresh(retry+1)}/>
   </View>;
 }
