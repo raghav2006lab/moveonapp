@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
+import {compareRides} from './rideChoices';
 import {
   Text,
   View,
@@ -92,7 +93,8 @@ export function Dispatch({
     [busy, wait] = useState(false);
   const [tab, change] = useState(0),
     [kind, choose] = useState(parcelMode ? 'local' : 'ride'),
-    [vehicle, pick] = useState(parcelMode ? 'Bike' : 'Cab');
+    [vehicle, pick] = useState(parcelMode ? 'Bike' : '');
+  const [searched,show]=useState(false);
   const [from, origin] = useState<Place | null>(null),
     [to, dest] = useState<Place | null>(null),
     [parcel, describe] = useState(''),
@@ -102,6 +104,7 @@ export function Dispatch({
   const [at, schedule] = useState(() => new Date(Date.now() + 3600000)),
     [qr, display] = useState<{ id: string; uri: string }>(),
     [history, expand] = useState(false);
+  const options=searched && from && to ? compareRides(from,to):[];
   const trip = data?.trip,
     online = data?.online;
   const seq = useRef(0),
@@ -195,6 +198,7 @@ export function Dispatch({
       if (!live.current) return;
       const s = await post<Snapshot>({ role, action, id: trip?.id, ...fields, position });
       apply(s);
+      if(action==='request'&&!parcelMode){pick('');show(false)}
       if (action === 'message') typeMessage('');
       else code('');
     } catch (e) {
@@ -561,19 +565,30 @@ export function Dispatch({
           <PlaceField
             label={kind === 'intercity' ? 'Pickup city or address' : 'Pickup'}
             value={from}
-            onChange={origin}
+            onChange={p=>{origin(p);if(!parcelMode){pick('');show(false)}}}
           />
           <PlaceField
             label={kind === 'intercity' ? 'Destination city or address' : 'Drop-off'}
             value={to}
-            onChange={dest}
+            onChange={p=>{dest(p);if(!parcelMode){pick('');show(false)}}}
           />
           {from && to && <RoutePreview points={[from, to]} />}
-          <View style={row}>
+          {!parcelMode && !searched && button('Search',()=>show(true),!from||!to)}
+          {!parcelMode && searched && <>
+            <Text style={hint}>{options.length?'Estimated time to drop-off including pickup. Test fares only.':'Choose stops between 100 m and 3,000 km apart.'}</Text>
+            {options.map(o=><Pressable key={o.vehicle} accessibilityRole="radio"
+              accessibilityState={{checked:vehicle===o.vehicle}} onPress={()=>pick(o.vehicle)}
+              style={{...row,padding:16,borderWidth:2,borderRadius:16,borderColor:vehicle===o.vehicle?t.primary:t.border}}>
+              <View style={{flex:1}}><Text style={{...body,fontWeight:'700'}}>{o.vehicle} · {o.seats} {o.seats===1?'seat':'seats'}</Text>
+              <Text style={hint}>Arrive in about {o.minutes} min</Text></View>
+              <Text style={{...title,color:t.primary}}>₹{o.fare}</Text>
+            </Pressable>)}
+          </>}
+          {parcelMode && <View style={row}>
             {vehicles[kind].map((v) => (
               <Choice key={v} text={v} on={vehicle === v} press={() => pick(v)} />
             ))}
-          </View>
+          </View>}
           {parcelMode && (
             <TextInput
               style={input}
@@ -609,8 +624,8 @@ export function Dispatch({
           )}
           {kind === 'intercity' && <DeparturePicker value={at} onChange={schedule} />}
           <Text style={hint}>Test dispatch only. No actual delivery or payment.</Text>
-          {button(
-            !signed
+          {(parcelMode||options.length>0)&&button(
+            !vehicle?'Select option':!signed
               ? 'Sign in to request'
               : kind === 'ride'
                 ? 'Find a driver'
@@ -628,7 +643,7 @@ export function Dispatch({
                 dropCity: kind === 'local' ? pickupCity : dropCity,
                 at: at.getTime(),
               }),
-            signed &&
+            !vehicle || signed &&
               (!data ||
                 !from ||
                 !to ||

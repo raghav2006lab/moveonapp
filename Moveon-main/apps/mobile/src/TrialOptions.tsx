@@ -14,13 +14,13 @@ type Offer={vehicle:Mode;fare:number;discount:number};
 export function Compare({from,to,act,busy}:{from:Place;to:Place;act:Act;busy:boolean}){
   const t=useTheme();
   const [offers,set]=useState<Offer[]>([]),[error,report]=useState('');
-  const [apply,toggle]=useState(false),[selected,pick]=useState<Mode>('Cab');
+  const [apply,toggle]=useState(false),[selected,pick]=useState<Mode>();
   const [later,plan]=useState(false),[at,date]=useState(()=>new Date(Date.now()+3600000)),[days,repeat]=useState(0);
   const [draft,type]=useState(''),[code,redeem]=useState('');
   const [retry,refresh]=useState(0);
   useEffect(()=>{
     let live=true;
-    report('');set([]);
+    report('');set([]);pick(undefined);
     api<{choices:Offer[]}>('/instant',{method:'POST',body:{role:'passenger',action:'quotes',from,to,code}})
       .then(r=>{if(live)set(r.choices);}).catch(e=>{if(live)report(e.message);});
     return ()=>{live=false;};
@@ -43,7 +43,7 @@ export function Compare({from,to,act,busy}:{from:Place;to:Place;act:Act;busy:boo
         const next=code?'':draft.trim().toUpperCase();redeem(next);toggle(!!next);
       }}/>
     </>}
-    <Text style={{color:t.text,fontWeight:'700'}}>{error||(!current?'Comparing fares…':'Choose a test ride')}</Text>
+    <Text style={{color:t.text,fontWeight:'700'}}>{error||(!offers.length?'Comparing fares…':'Choose a test ride')}</Text>
     {offers.map(o=><Pressable key={o.vehicle} accessibilityRole="radio"
       accessibilityState={{checked:o.vehicle===selected}} onPress={()=>pick(o.vehicle)}
       style={{flexDirection:'row',justifyContent:'space-between',padding:14,borderRadius:14,
@@ -52,8 +52,8 @@ export function Compare({from,to,act,busy}:{from:Place;to:Place;act:Act;busy:boo
       <Text style={{color:t.primary,fontWeight:'800'}}>₹{price(o)}</Text>
     </Pressable>)}
     {!later && !code && !!current?.discount && <Choice text={'Use ₹'+current.discount+' test discount'} on={apply} press={()=>toggle(!apply)}/>}
-    {current && <Button disabled={busy} title={(later?'Schedule ':'Request ')+selected+' · ₹'+price(current)}
-      onPress={()=>act(later?'schedule':'request',{vehicle:selected,apply,total:price(current),code,at:at.getTime(),days})}/>}
+    <Button disabled={busy||!current} title={current?(later?'Schedule ':'Request ')+selected+' · ₹'+price(current):'Select option'}
+      onPress={()=>{if(current)act(later?'schedule':'request',{vehicle:selected,apply,total:price(current),code,at:at.getTime(),days})}}/>
     <Button disabled={busy} title="Refresh fares" onPress={()=>refresh(retry+1)}/>
   </View>;
 }
@@ -84,4 +84,3 @@ export function Rating({act,busy}:{act:Act;busy:boolean}){
     <Button title="Submit rating" disabled={!stars||busy} onPress={()=>act('review',{stars,comment})}/>
   </View>;
 }
-

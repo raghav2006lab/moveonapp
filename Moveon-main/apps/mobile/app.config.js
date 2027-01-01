@@ -5,8 +5,8 @@ module.exports = ({ config }) => {
       [p[0],{...p[1],isAndroidBackgroundLocationEnabled:true,isAndroidForegroundServiceEnabled:true,
         isIosBackgroundLocationEnabled:true,
         locationAlwaysAndWhenInUsePermission:'Optionally share your location with the rider during an active test trip while navigating.'}]:p);
-    return {...config, plugins, version:'0.4.0', name:'MoveOn Driver', slug:'moveon-driver', scheme:'moveon-driver',
-      android:{...config.android,versionCode:4,package:'com.moveon.driver',
+    return {...config, plugins, version:'0.5.0', name:'MoveOn Driver', slug:'moveon-driver', scheme:'moveon-driver',
+      android:{...config.android,versionCode:5,package:'com.moveon.driver',
         ...(process.env.DRIVER_GOOGLE_SERVICES_JSON?{googleServicesFile:process.env.DRIVER_GOOGLE_SERVICES_JSON}:{})},
       ios:{...config.ios,bundleIdentifier:'com.moveon.driver'}};
   }

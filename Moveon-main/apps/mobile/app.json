@@ -6,7 +6,7 @@
     "orientation": "portrait",
     "plugins": [
       "expo-notifications",
-      ["expo-image-picker", {"photosPermission":"Choose driver, licence and vehicle photos for private review.","microphonePermission":false,"cameraPermission":false}],
+      ["expo-image-picker", {"photosPermission":"Choose driver, licence and vehicle photos for private review.","cameraPermission":false}],
       [
         "expo-location",
         {
@@ -38,7 +38,8 @@
       "bundleIdentifier": "com.moveon.app"
     },
     "android": {
-      "package": "com.moveon.app"
+      "versionCode": 2, "permissions": ["android.permission.RECORD_AUDIO"], "package": "com.moveon.app"
     }
   }
 }
+

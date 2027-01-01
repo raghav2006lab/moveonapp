@@ -1,3 +1,4 @@
+import {searches, type Service} from '../rideChoices';
 import {Dispatch} from '../Dispatch';
 import {Preview} from '../theme';
 import {Updates} from '../components/Updates';
@@ -20,7 +21,7 @@ export function HomeScreen() {
     open = useTripsTab();
   const nav = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
   const trial=React.useContext(Preview);
-  const [service,choose]=useState('Instant rides');
+  const [service,choose]=useState<Service>('Instant rides');
   const [category, select] = useState<CategoryKey>();
   return (
     <ScrollView
@@ -54,10 +55,10 @@ export function HomeScreen() {
       <Text style={{ color: t.text, fontSize: 29, fontWeight: '800', letterSpacing: -0.8 }}>Where to?</Text>
       {!API_CONFIGURED && <Text style={{ color: t.danger }}>Offline demo · Connect to the API to search.</Text>}
       {trial&&<View style={{flexDirection:'row',flexWrap:'wrap',gap:7}}>
-       {['Instant rides','Carpool','Parcel'].map(s=><Choice key={s} text={s} on={service===s} press={()=>choose(s)}/>)}
+       {(['Instant rides','Carpool','Office commute','Bus'] as Service[]).map(s=><Choice key={s} text={s} on={service===s} press={()=>choose(s)}/>)}
       </View>}
-      {trial&&service!=='Carpool'?<Dispatch key={service} parcelMode={service==='Parcel'}/>:<>
-      {trial&&<Text style={{color:t.text,fontSize:20,fontWeight:'700'}}>Scheduled carpool · Shared seats</Text>}
+      {trial&&(service==='Instant rides'||service==='Parcel')?<><Dispatch key={service} parcelMode={service==='Parcel'}/><Choice text={service==='Parcel'?'Back to instant rides':'Send a parcel'} on={false} press={()=>choose(service==='Parcel'?'Instant rides':'Parcel')}/></>:<>
+      {trial&&<Text style={{color:t.text,fontSize:20,fontWeight:'700'}}>{service==='Bus'?'Find a bus':service==='Office commute'?'Find an office pool':'Find a carpool'}</Text>}
       {!trial&&<>
       <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8 }}>
         <Choice text="All rides" on={!category} press={() => select(undefined)} />
@@ -71,7 +72,7 @@ export function HomeScreen() {
         ))}
       </ScrollView>
       </>}
-      <SearchCard onSearch={(q) => nav.navigate('Results', { ...q, category:trial?'CAR_POOL':category })} />
+      <SearchCard onSearch={(q) => nav.navigate('Results', { ...q, category:trial&&service in searches?searches[service as keyof typeof searches]:category })} />
       </>}
       <Updates/>
       <Pressable

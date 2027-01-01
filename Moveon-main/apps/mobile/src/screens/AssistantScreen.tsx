@@ -15,6 +15,8 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useFocusEffect } from '@react-navigation/native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
+import {voiceDecision} from '../rideChoices';
+import {readVoice} from '../voicePreference';
 import { ExpoSpeechRecognitionModule as mic, useSpeechRecognitionEvent } from 'expo-speech-recognition';
 import * as Speech from 'expo-speech';
 import type { RootStackParamList } from '../navigation/types';
@@ -64,6 +66,7 @@ export function AssistantScreen({ navigation }: NativeStackScreenProps<RootStack
   const [last, setLast] = useState('');
   const [hindi, setHindi] = useState(false);
   const input=useRef<TextInput>(null);
+  const [blocked,block]=useState(false);
   const [voiceError,voiceFail]=useState('');
   const [offline,setOffline]=useState(false);
   const [listening, setListening] = useState(false);
@@ -149,9 +152,20 @@ export function AssistantScreen({ navigation }: NativeStackScreenProps<RootStack
       voiceFail('');
       setNotice('');
       await Speech.stop();
-      const permission = await mic.requestPermissionsAsync();
+      block(false);
+      if(!await readVoice())return voiceFail('Turn on Voice / Microphone in Profile → Settings, or type your request.');
+      if(Platform.OS==='web'){
+        if(!navigator.mediaDevices?.getUserMedia)return voiceFail('Use a secure HTTPS page and a browser with microphone support.');
+        try {
+          const audio=await navigator.mediaDevices.getUserMedia({audio:true});
+          audio.getTracks().forEach(track=>track.stop());
+        } catch {return voiceFail('Check the microphone and allow access in browser site settings, or type your request.')}
+      }
+      const permission = Platform.OS==='web'?{granted:true}:await mic.requestPermissionsAsync();
       if (!active.current || AppState.currentState === 'background') return;
-      if(!permission.granted)return voiceFail('Allow microphone and speech access in phone settings.');
+      const decision=voiceDecision(permission);
+      if(decision==='settings'){block(true);return voiceFail('Microphone or speech access is blocked. Open Settings to allow it.')}
+      if(decision==='retry')return voiceFail('Microphone permission denied. Tap the mic to try again or type your request.');
       if(!mic.isRecognitionAvailable())return voiceFail('Enable a speech recognition service or use your keyboard microphone.');
       if(offline&&!mic.supportsOnDeviceRecognition())return voiceFail('Switch off Offline only to use the phone speech service.');
       recording.current = true;
@@ -465,7 +479,7 @@ export function AssistantScreen({ navigation }: NativeStackScreenProps<RootStack
         {!listening && <View style={{flexDirection:'row',flexWrap:'wrap',gap:6}}>
           {chip(offline?'Offline only ✓':'Offline only',()=>{setOffline(!offline);voiceFail('')},offline)}
           {chip('Keyboard',()=>input.current?.focus())}
-          {!!voiceError && chip('Settings',()=>void Linking.openSettings())}
+          {blocked && !!voiceError && chip('Open Settings',()=>void Linking.openSettings().catch(()=>voiceFail('Open MoveOn permissions in phone settings.')))}
         </View>}
         {!!voiceError && <Text accessibilityRole="alert" style={{color:t.danger}}>{voiceError}</Text>}
         <Text style={{ fontSize: 12, color: t.sub }}>

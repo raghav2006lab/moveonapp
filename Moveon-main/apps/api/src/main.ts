@@ -1,5 +1,5 @@
 import {enableSandbox} from './sandbox';
-import { configureRidePreview, seedRidePreview } from './ride-preview';
+import { configureRidePreview } from './ride-preview';
 import { PG_POOL } from './db/db.module';
 import { otpConfigured } from './modules/auth/twofactor';
 import 'reflect-metadata';
@@ -46,7 +46,10 @@ async function bootstrap() {
   HealthController.mode = testers ? 'ride-preview' : search ? 'search-preview' : preview ? 'otp-preview' : restricted ? 'health-only' : 'full';
   const root = testers ? (await import('./ride-preview.module')).RidePreviewModule : search ? SearchPreviewModule : preview ? OtpPreviewModule : restricted ? HealthOnlyModule : (await import('./app.module')).AppModule;
   const app = await NestFactory.create(root, { rawBody: true });
-  if (testers) await seedRidePreview(app.get(PG_POOL), testers);
+  if (testers) {
+    const check=await app.get(PG_POOL).query("SELECT current_database() AS db, EXISTS(SELECT FROM schema_migrations WHERE name='018_instant_trial.sql') AS ready");
+    if(check.rows[0]?.db!=='moveon_uat'||!check.rows[0].ready) throw Error('Expected migrated MoveOn UAT');
+  }
   app.useGlobalFilters(new AppExceptionFilter());
   app.enableCors({ origin: process.env.ADMIN_ORIGIN || process.env.NODE_ENV !== 'production' });
   await app.listen(Number(process.env.PORT ?? 3000), '0.0.0.0');

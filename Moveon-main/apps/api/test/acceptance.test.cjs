@@ -269,11 +269,18 @@ test('MoveOn role acceptance over HTTP', async (t) => {
       status,
     );
   await t.test('bus seat reservation, manifest privacy and duplicate seat', async () => {
-    await book(rider, 'BUS');
-    await book(other, 'BUS', 409);
+    const results=await Promise.allSettled([book(rider,'BUS'),book(other,'BUS')]);
+    assert.equal(results.filter(r=>r.status==='fulfilled').length,1);
+    const rejected=results.find(r=>r.status==='rejected');
+    assert.match(String(rejected.reason),/409/);
     const manifest = 'bus/listings/' + listings.BUS + '/manifest';
     await api('BUS_OPERATOR', manifest);
     await api(rider, manifest, null, 403);
+  });
+  await t.test('office commuter reserves a seat and can cancel it',async()=>{
+    const {bookingId}=await book(rider,'OFFICE_COMMUTE');
+    assert.ok(bookingId);
+    await api(rider,'bookings/'+bookingId+'/cancel',{});
   });
   await t.test('cancellation returns inventory', async () => {
     const { bookingId } = await book(rider, 'TAXI');
@@ -637,6 +644,12 @@ test('open isolated preview: separate testers, parcels, matching, PIN, cancellat
   await api(null,'auth/otp/request',{phone},429);
   accounts[role]=await api(null,'auth/otp/verify',{phone,code:codes.get(phone)});
   await api(role,'profile',{fullName:'Test '+role,email:role+'@example.org'},200);
+ }
+ await api('one','bus/listings/invalid/seats',null,400);
+ for(const cat of ['OFFICE_COMMUTE','BUS']){
+   const results=await api('one','search?fromLat=28.61&fromLng=77.2&toLat=30.73&toLng=76.78&seats=1&category='+cat);
+   assert.ok(Array.isArray(results));
+   assert.ok(results.every(r=>r.category===cat));
  }
  const from={name:'Delhi',lat:28.61,lng:77.2},to={name:'Chandigarh',lat:30.73,lng:76.78};
  const call=(who,action,fields={},status=201)=>api(who,'dispatch',{action,role:['pilot','other'].includes(who)?'driver':'passenger',...fields},status);

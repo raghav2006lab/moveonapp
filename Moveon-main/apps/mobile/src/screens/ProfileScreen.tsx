@@ -1,3 +1,5 @@
+import {readVoice,saveVoice} from '../voicePreference';
+import {Switch} from 'react-native';
 import {Contacts} from '../components/Updates';
 import React, { useState, useContext } from 'react';
 import { Alert, Linking, ScrollView, View, Text, Pressable } from 'react-native';
@@ -55,6 +57,15 @@ export function ProfileScreen() {
     insets = useSafeAreaInsets(),
     preview = useContext(Preview);
   const {status, signOut}=useAuth(); const configured=status==='signedIn';
+  const [voice,setVoice]=useState<boolean>();
+  const [saving,setSaving]=useState(false);
+  React.useEffect(()=>{readVoice().then(setVoice).catch(()=>Alert.alert('Voice preferences unavailable'))},[]);
+  async function toggleVoice(value:boolean){
+    setSaving(true);
+    try {await saveVoice(value);setVoice(value)}
+    catch {Alert.alert('Could not save voice preference')}
+    finally {setSaving(false)}
+  }
   const { mode, change } = useAppearance();
   const [vehicleKind,choose]=useState('CAR_POOL');
   const [section, toggle] = useState('');
@@ -88,6 +99,11 @@ export function ProfileScreen() {
         <Text style={{ color: t.sub }}>Browsing as a guest. Personal details and vehicles are available after signing in to book or publish.</Text>
       )}
       <Text style={{ fontWeight: '800', color: t.text, fontSize: 20, marginTop: 10 }}>Settings</Text>
+      <View style={{flexDirection:'row',alignItems:'center',gap:12,paddingVertical:10}}>
+        <View style={{flex:1}}><Text style={{color:t.text,fontSize:17,fontWeight:'700'}}>Voice / Microphone</Text>
+        <Text style={{color:t.sub}}>Allow voice input on this device. Tap the mic in Talk with AI to grant permission.</Text></View>
+        <Switch accessibilityLabel="Voice input" value={!!voice} disabled={saving||voice===undefined} onValueChange={toggleVoice}/>
+      </View>
       {configured && group('Personal details','user',<PersonalInfo ready={()=>{}}/>)}
       {configured && group('Emergency contacts','phone',<Contacts/>)}
       {configured && group('Vehicles & documents','truck',<View style={{gap:10}}>

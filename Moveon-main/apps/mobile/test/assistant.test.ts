@@ -243,3 +243,29 @@ it('finds University Rose Garden as a landmark without replacing the city',async
  expect((await placeProvider.search('pu rose garden'))[0]).toMatchObject({lat:30.75961,lng:76.77074});
  expect((await placeProvider.search('chandigarh'))[0].name).toBe('Chandigarh');
 });
+
+import {compareRides, searches, voiceDecision} from '../src/rideChoices';
+import {readFileSync} from 'node:fs';
+describe('Passenger search and speech',()=>{
+  it('retains native recording permission for both app variants',()=>{
+    const config=JSON.parse(readFileSync('app.json','utf8')).expo;
+    expect(config.android.permissions).toContain('android.permission.RECORD_AUDIO');
+    expect(config.plugins.find((p:any)=>p[0]==='expo-image-picker')[1].microphonePermission).not.toBe(false);
+    expect(config.plugins.find((p:any)=>p[0]==='expo-speech-recognition')).toBeTruthy();
+  });
+  it('distinguishes recoverable denial and blocked access',()=>{
+    expect(voiceDecision({granted:false,canAskAgain:true})).toBe('retry');
+    expect(voiceDecision({granted:false,canAskAgain:false})).toBe('settings');
+    expect(voiceDecision({granted:true})).toBe('start');
+  });
+  it('offers no default and calculates three options only for valid routes',()=>{
+    const from={lat:28.61,lng:77.2};
+    expect(compareRides(from,from)).toEqual([]);
+    const options=compareRides(from,{lat:28.63,lng:77.21});
+    expect(options.map(x=>[x.vehicle,x.seats,x.fare])).toEqual([['Bike',1,54],['Auto',3,63],['Cab',4,79]]);
+    expect(options.every(x=>x.minutes>0)).toBe(true);
+  });
+  it('routes each scheduled service independently',()=>{
+    expect(searches).toEqual({'Office commute':'OFFICE_COMMUTE',Bus:'BUS',Carpool:'CAR_POOL'});
+  });
+});
