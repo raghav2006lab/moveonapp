@@ -5,8 +5,8 @@ module.exports = ({ config }) => {
       [p[0],{...p[1],isAndroidBackgroundLocationEnabled:true,isAndroidForegroundServiceEnabled:true,
         isIosBackgroundLocationEnabled:true,
         locationAlwaysAndWhenInUsePermission:'Optionally share your location with the rider during an active test trip while navigating.'}]:p);
-    return {...config, plugins, version:'0.2.0', name:'MoveOn Driver', slug:'moveon-driver', scheme:'moveon-driver',
-      android:{...config.android,versionCode:2,package:'com.moveon.driver',
+    return {...config, plugins, version:'0.3.0', name:'MoveOn Driver', slug:'moveon-driver', scheme:'moveon-driver',
+      android:{...config.android,versionCode:3,package:'com.moveon.driver',
         ...(process.env.DRIVER_GOOGLE_SERVICES_JSON?{googleServicesFile:process.env.DRIVER_GOOGLE_SERVICES_JSON}:{})},
       ios:{...config.ios,bundleIdentifier:'com.moveon.driver'}};
   }
@@ -18,3 +18,4 @@ module.exports = ({ config }) => {
     ? { ...config, android: { ...config.android, googleServicesFile } }
     : config;
 };
+
