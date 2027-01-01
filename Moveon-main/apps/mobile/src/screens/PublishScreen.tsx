@@ -15,7 +15,7 @@ import { allowLocation } from '../components/MapPin';
 import { Place, CITIES } from '../places';
 import { Alert,  ScrollView, View, Text, TextInput, Pressable } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { useTheme, palette, categoryMeta, CategoryKey } from '../theme';
+import { Preview,useTheme, palette, categoryMeta, CategoryKey } from '../theme';
 import { FeeBreakdown } from '../components/FeeBreakdown';
 import { previewPlatformFee, inr } from '@moveon/shared';
 
@@ -25,6 +25,7 @@ export function PublishScreen() {
   const {status,promptLogin}=useAuth(); const guest=status!=='signedIn';
   const t = useTheme();
   const insets = useSafeAreaInsets();
+  const trial=React.useContext(Preview);
   const [cat, setCat] = useState<Exclude<CategoryKey, 'BUS'>>('CAR_POOL');
   const [exclusive, setExclusive] = useState(false);
   const [amount, setAmount] = useState('');
@@ -135,7 +136,7 @@ export function PublishScreen() {
       )}
       <Text style={{ color: t.text, fontWeight: '700', fontSize: 18 }}>1. Choose your route</Text>
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
-        {publishable.map((c) => (
+        {publishable.filter(c=>!trial||c==="CAR_POOL").map((c) => (
           <Pressable
             key={c}
             onPress={() => {
@@ -220,7 +221,10 @@ export function PublishScreen() {
           {origin&&target&&!stops.includes(null)&&<RoutePreview points={[origin,...stops.filter((s):s is Place=>!!s),target]}/>}
           {guest?<Button title="Sign in to publish" onPress={()=>promptLogin(true)}/>:<>
           <PersonalInfo ready={ready} />
-          <Vehicles
+          {trial?<Button title={vehicleId?'✓ Test sedan · 3 passenger seats':'Use sample car & documents'} onPress={async()=>{
+            try{const r=await api<{id:string}>('/dispatch/carpool',{method:'POST'});vehicle(r.id);cap(3)}
+            catch(e){Alert.alert('Test vehicle unavailable',(e as Error).message)}
+          }}/>:<Vehicles
             cat={cat}
             key={cat}
             selected={vehicleId}
@@ -229,7 +233,7 @@ export function PublishScreen() {
               cap(max);
               setSeats((n) => Math.min(n, max));
             }}
-          /></>}
+          />}</>}
           <Text style={{ color: t.sub }}>
             Allow location while using MoveOn to publish. GPS only sets your pickup when you choose it.
           </Text>
@@ -312,7 +316,7 @@ export function PublishScreen() {
             {cityId && origin && target ? '✓' : '○'} Service area, pickup and destination
           </Text>
           <Text style={{ color: t.sub }}>{complete ? '✓' : '○'} Personal information</Text>
-          <Text style={{ color: t.sub }}>{vehicleId ? '✓' : '○'} Verified vehicle with photo</Text>
+          <Text style={{ color: t.sub }}>{vehicleId ? '✓' : '○'} {trial?'Test sedan':'Verified vehicle with photo'}</Text>
           <Text style={{ color: t.sub }}>
             {preview && departure.getTime() > Date.now() ? '✓' : '○'} Future departure and fare
           </Text>
@@ -323,7 +327,7 @@ export function PublishScreen() {
         onPress={() => {
           if(guest)return promptLogin(true);
           if (!complete) return Alert.alert('Save your personal information first');
-          if (!vehicleId) return Alert.alert('Submit a photo and select a verified vehicle');
+          if (!vehicleId) return Alert.alert('Choose your vehicle first');
           if(stops.includes(null))return Alert.alert('Complete or remove empty stops');
           if (!cityId || !origin || !target || (origin.lat === target.lat && origin.lng === target.lng))
             return Alert.alert('Select a service area and two different stops');

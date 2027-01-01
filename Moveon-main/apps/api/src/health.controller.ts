@@ -9,7 +9,8 @@ export class HealthController {
 
   @Get()
   ok() {
-    return { status: 'ok', service: 'moveon-api', mode: HealthController.mode,
+    return { status:'ok',service:'moveon-api',mode:HealthController.mode,
+      ...(HealthController.mode==='ride-preview'?{dispatchVersion:2,checkout:'qr-preview',otpRoute:'SMS',otpTemplateConfigured:!!process.env.TWOFACTOR_OTP_TEMPLATE?.trim()}:{}),
       ...(HealthController.mode==='full' && process.env.MOVEON_DRIVER_APPLICATIONS==='true' && process.env.S3_BUCKET
         ? {driverApplications:true} : {}) };
   }

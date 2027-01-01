@@ -1,9 +1,10 @@
+import {sandbox,sandboxQR} from '../../sandbox';
 import { Inject, Injectable, NotFoundException } from '@nestjs/common';
 import { Pool } from 'pg';
 import { PG_POOL } from '../../db/db.module';
 import { requireUuid } from '../../common/uuid';
 
-const BASE = `SELECT b.id,b.listing_id,coalesce(p.lat,l.origin_lat) origin_lat,coalesce(p.lng,l.origin_lng) origin_lng,coalesce(d.lat,l.dest_lat) dest_lat,coalesce(d.lng,l.dest_lng) dest_lng, b.category, b.seats_count, b.full_vehicle, b.booking_status, b.payment_status, b.base_amount, b.cashback_applied, b.payable,
+const BASE = `SELECT b.dropped_at,b.id,b.listing_id,coalesce(p.lat,l.origin_lat) origin_lat,coalesce(p.lng,l.origin_lng) origin_lng,coalesce(d.lat,l.dest_lat) dest_lat,coalesce(d.lng,l.dest_lng) dest_lng, b.category, b.seats_count, b.full_vehicle, b.booking_status, b.payment_status, b.base_amount, b.cashback_applied, b.payable,
                     b.pickup_verified_at IS NOT NULL AS boarded, coalesce(p.name,l.origin_name) origin_name, coalesce(b.new_stop,d.name,l.dest_name) as dest_name, l.departs_at, CASE WHEN b.dropped_at IS NOT NULL THEN 'COMPLETED' ELSE l.trip_status END AS trip_status,
                     COALESCE(bo.company_name, ou.full_name, 'MoveOn partner') AS owner_name
                FROM bookings b JOIN listings l ON l.id=b.listing_id
@@ -12,7 +13,7 @@ const BASE = `SELECT b.id,b.listing_id,coalesce(p.lat,l.origin_lat) origin_lat,c
 
 const summary = (r: any) => ({
   bookingId: r.id, category: r.category, origin: r.origin_name, destination: r.dest_name, departsAt: r.departs_at, seats: r.seats_count,
-  bookingStatus: r.booking_status, paymentStatus: r.payment_status, tripStatus: r.trip_status,
+  bookingStatus: sandbox&&r.dropped_at?'COMPLETED':r.booking_status, paymentStatus: r.payment_status, tripStatus: r.trip_status,
   basePaise: Number(r.base_amount), cashbackPaise: Number(r.cashback_applied), payablePaise: Number(r.payable),
 });
 

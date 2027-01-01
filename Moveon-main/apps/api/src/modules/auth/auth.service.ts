@@ -1,3 +1,4 @@
+import {sandbox,sandboxQR} from '../../sandbox';
 import { OAuth2Client } from 'google-auth-library';
 import { ConflictException, ServiceUnavailableException } from '@nestjs/common';
 import { otpConfigured } from './twofactor';
@@ -9,7 +10,8 @@ import {
   Injectable,
   UnauthorizedException,
 } from '@nestjs/common';
-import { Pool } from 'pg';
+import {Pool,PoolClient} from 'pg';
+import {withTransaction} from '../../db/tx';
 import { createHash, randomInt, timingSafeEqual } from 'crypto';
 import { PG_POOL } from '../../db/db.module';
 import { signJwt } from './jwt';
@@ -78,6 +80,10 @@ export class AuthService {
   ) {}
 
   private checkPreview(phone: string) {
+    if(sandbox){
+      if(!/^\+91[6-9]\d{9}$/.test(phone))throw new BadRequestException('Enter a valid Indian mobile number');
+      return;
+    }
     if (process.env.MOVEON_HEALTH_ONLY !== 'true') return;
     const passenger = normalizePhone(process.env.MOVEON_OTP_TEST_PHONE);
     if (!otpConfigured() || (phone !== passenger && !trialDrivers().includes(phone)))
@@ -89,7 +95,10 @@ export class AuthService {
     if (!phone) throw new BadRequestException('Invalid phone number');
 
     this.checkPreview(phone);
-    const p = await this.pool.query(
+    const reserve=async (db:Pool|PoolClient)=>{
+    // Serialize preview quotas across replicas. Never hold this lock during delivery.
+    if(sandbox)await db.query('SELECT pg_advisory_xact_lock(807716)');
+    const p = await db.query(
       `SELECT count(*)::int AS hour_n, count(*) FILTER (WHERE created_at > now() - ($2 || ' seconds')::interval)::int AS recent_n
          FROM otp_codes WHERE phone=$1 AND created_at > now() - interval '1 hour'`,
       [phone, String(RESEND_COOLDOWN_S)],
@@ -99,7 +108,7 @@ export class AuthService {
     if (p.rows[0].hour_n >= MAX_REQUESTS_PER_PHONE_HOUR) throw tooMany('Too many OTP requests. Try later.');
 
     if (ip && MAX_REQUESTS_PER_IP_HOUR > 0 && !isPrivateIp(ip)) {
-      const i = await this.pool.query(
+      const i = await db.query(
         `SELECT count(*)::int AS n FROM otp_codes WHERE ip=$1 AND created_at > now() - interval '1 hour'`,
         [ip],
       );
@@ -107,13 +116,20 @@ export class AuthService {
         throw tooMany('Too many OTP requests from this network. Try later.');
     }
 
+    if(sandbox){
+      const recent=await db.query("SELECT count(*)::int n FROM otp_codes WHERE created_at>now()-interval '1 hour'");
+      if(recent.rows[0].n>=(Number(process.env.UAT_SMS_HOURLY_LIMIT)||60))throw tooMany('Test SMS limit reached. Try again later.');
+    }
     const code = String(randomInt(0, 1_000_000)).padStart(6, '0');
     // Count failed sends against the rate limit, but never accept an undelivered code.
-    const slot = await this.pool.query(
+    const slot = await db.query(
       `INSERT INTO otp_codes (phone,code_hash,expires_at,ip,consumed)
        VALUES ($1,$2,now()+interval '5 minutes',$3,TRUE) RETURNING id`,
       [phone, hash(phone, code), ip],
     );
+    return {code,slot};
+    };
+    const {code,slot}=sandbox?await withTransaction(this.pool,reserve):await reserve(this.pool);
     await this.sms.send(phone, code);
     await this.pool.query('UPDATE otp_codes SET consumed=FALSE WHERE id=$1', [slot.rows[0].id]);
     return { sent: true, expiresInMinutes: OTP_TTL_MIN };

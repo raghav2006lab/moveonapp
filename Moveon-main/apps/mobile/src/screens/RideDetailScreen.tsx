@@ -1,3 +1,4 @@
+import {Preview} from '../theme';
 import { useAuth } from '../auth/AuthContext';
 import { PersonalInfo } from '../components/RideSetup';
 import { RouteActions } from '../components/RouteActions';
@@ -21,6 +22,7 @@ export function RideDetailScreen({
 }: NativeStackScreenProps<RootStackParamList, 'RideDetail'>) {
   const { status, promptLogin } = useAuth();
   const guest = status !== 'signedIn';
+  const trial=React.useContext(Preview);
   const t = useTheme();
   const [ride, refresh] = useState(route.params.ride);
   const [checked, check] = useState(false);
@@ -216,12 +218,12 @@ export function RideDetailScreen({
         />
       ) : null}
       <Text style={{ color: t.sub, fontSize: 12 }}>
-        Pay at drop-off. No-shows and unannounced cancellations may incur ₹20–30 after review.
+        {trial?'Test booking · A non-payable QR will appear after drop-off.':'Pay at drop-off. No-shows and unannounced cancellations may incur ₹20–30 after review.'}
       </Text>
 
       {!guest && (
         <>
-          <Pressable
+          {!trial&&<Pressable
             disabled={busy || !balance}
             onPress={() => setUseCashback(!useCashback)}
             accessibilityRole="checkbox"
@@ -247,7 +249,7 @@ export function RideDetailScreen({
                 ? 'Cashback balance unavailable'
                 : 'Use cashback · ' + rupees(balance) + ' available'}
             </Text>
-          </Pressable>
+          </Pressable>}
 
           <PersonalInfo ready={ready} />
         </>
@@ -283,7 +285,7 @@ export function RideDetailScreen({
                   ? 'Complete your profile to book'
                   : count < 1
                     ? 'Choose a seat'
-                    : 'Book · pay after ride'}
+                    : trial?'Confirm test booking':'Book · pay after ride'}
           </Text>
         )}
       </Pressable>

@@ -42,6 +42,7 @@ export function LoginScreen() {
         require("@react-native-google-signin/google-signin") as typeof import("@react-native-google-signin/google-signin");
       GoogleSignin.configure({ webClientId, iosClientId });
       if (Platform.OS === "android") await GoogleSignin.hasPlayServices();
+      await GoogleSignin.signOut().catch(()=>{});
       const r = await GoogleSignin.signIn();
       if (r.type === "cancelled") return;
       const token = r.data.idToken;

@@ -1,3 +1,4 @@
+import {sandbox,sandboxQR} from '../../sandbox';
 import { normalizePhone } from '../auth/auth.service';
 import { UnauthorizedException, BadRequestException, Inject, Injectable } from '@nestjs/common';
 import { Pool } from 'pg';
@@ -101,7 +102,7 @@ export class SearchService {
 
   private async inventory(userId:string|null,p:Partial<SearchParams>,route?:SearchParams,boarding?:string,alighting?:string) {
     // Recheck the current allowlist even for tokens issued before preview mode.
-    if (userId!==null && process.env.MOVEON_HEALTH_ONLY === 'true') {
+    if (!sandbox && userId!==null && process.env.MOVEON_HEALTH_ONLY === 'true') {
       const phone = normalizePhone(process.env.MOVEON_OTP_TEST_PHONE);
       const driver = normalizePhone(process.env.MOVEON_UAT_DRIVER_PHONE);
       if (!phone || process.env.MOVEON_SEARCH_PREVIEW !== 'true')

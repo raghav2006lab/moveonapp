@@ -1,4 +1,5 @@
-import { InstantEntry } from '../Instant';
+import {Dispatch} from '../Dispatch';
+import {Preview} from '../theme';
 import {Updates} from '../components/Updates';
 import React, { useState } from 'react';
 import { View, Text, Pressable, ScrollView } from 'react-native';
@@ -18,6 +19,8 @@ export function HomeScreen() {
     insets = useSafeAreaInsets(),
     open = useTripsTab();
   const nav = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
+  const trial=React.useContext(Preview);
+  const [service,choose]=useState('Instant rides');
   const [category, select] = useState<CategoryKey>();
   return (
     <ScrollView
@@ -50,7 +53,12 @@ export function HomeScreen() {
       </View>
       <Text style={{ color: t.text, fontSize: 29, fontWeight: '800', letterSpacing: -0.8 }}>Where to?</Text>
       {!API_CONFIGURED && <Text style={{ color: t.danger }}>Offline demo · Connect to the API to search.</Text>}
-      <InstantEntry />
+      {trial&&<View style={{flexDirection:'row',flexWrap:'wrap',gap:7}}>
+       {['Instant rides','Carpool','Parcel'].map(s=><Choice key={s} text={s} on={service===s} press={()=>choose(s)}/>)}
+      </View>}
+      {trial&&service!=='Carpool'?<Dispatch key={service} parcelMode={service==='Parcel'}/>:<>
+      {trial&&<Text style={{color:t.text,fontSize:20,fontWeight:'700'}}>Scheduled carpool · Shared seats</Text>}
+      {!trial&&<>
       <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8 }}>
         <Choice text="All rides" on={!category} press={() => select(undefined)} />
         {(Object.keys(categoryMeta) as CategoryKey[]).map((c) => (
@@ -62,7 +70,9 @@ export function HomeScreen() {
           />
         ))}
       </ScrollView>
-      <SearchCard onSearch={(q) => nav.navigate('Results', { ...q, category })} />
+      </>}
+      <SearchCard onSearch={(q) => nav.navigate('Results', { ...q, category:trial?'CAR_POOL':category })} />
+      </>}
       <Updates/>
       <Pressable
         accessibilityRole="button"

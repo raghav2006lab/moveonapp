@@ -1,3 +1,5 @@
+import {sandbox} from './sandbox';
+import {DispatchController} from './dispatch.controller';
 import {TrialWorker} from './trial-worker';
 import { InstantController, TrialPricingController } from './instant.controller';
 import {ProfileModule} from './modules/profile/profile.module';
@@ -15,7 +17,7 @@ import { TripsService } from './modules/safety/trips.service';
 
 @Module({
   imports: [ProfileModule, DbModule, AuthModule, ListingsModule, CheckoutModule, MyBookingsModule, TrackingModule, ChatModule],
-  controllers: [TrialPricingController, InstantController, HealthController, TripsController],
-  providers: [TripsService,TrialWorker],
+  controllers: [...(sandbox?[DispatchController]:[TrialPricingController, InstantController]), HealthController, TripsController],
+  providers: [TripsService,...(sandbox?[]:[TrialWorker])],
 })
 export class RidePreviewModule {}

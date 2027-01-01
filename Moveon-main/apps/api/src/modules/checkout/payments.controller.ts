@@ -1,3 +1,4 @@
+import {sandbox,sandboxQR} from '../../sandbox';
 import { randomUUID } from 'crypto';
 import {
   Controller,
@@ -29,6 +30,7 @@ export class PaymentsController {
   ) {}
   @Post('receipt')
   async receipt(@Req() req: { rawBody: Buffer }, @Headers('x-moveon-signature') sig: string) {
+    if(sandbox)throw new ForbiddenException('Test QR only');
     const receipt = verifyReceipt(req.rawBody, sig);
     const id = (await this.pool.query('SELECT booking_id FROM payments WHERE gateway_order_id=$1', [receipt.ref]))
       .rows[0]?.booking_id;
@@ -76,6 +78,7 @@ export class PaymentsController {
     @CurrentUser() u: JwtPayload,
     @Body() data: any,
   ) {
+    if(sandbox&&['cash','upi'].includes(action))throw new ForbiddenException('Test QR only');
     if (action === 'cash')
       return this.bookings.collect(id, { method: 'CASH', actor: u.sub, amount: data?.amount });
     return withTransaction(this.pool, async (c) => {
@@ -137,7 +140,7 @@ export class PaymentsController {
           method: b.method,
           enabled: !!enabled,
           uri,
-          qr: uri ? await require('qrcode').toDataURL(uri, { width: 480 }) : null,
+          testOnly:sandbox, qr: sandbox && b.dropped_at ? await sandboxQR(id,amount) : uri ? await require('qrcode').toDataURL(uri, { width: 480 }) : null,
           reason: b.reason,
           fine: b.fine,
           decision: b.decision,

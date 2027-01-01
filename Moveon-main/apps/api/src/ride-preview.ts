@@ -38,7 +38,7 @@ export function configureRidePreview(env: NodeJS.ProcessEnv) {
       .update(JSON.stringify([scope, passenger, ...drivers]))
       .digest('hex');
   env.TRIP_OTP_SECRET = derive('uat-trip');
-  env.JWT_SECRET = derive('uat-login');
+  env.JWT_SECRET = derive('uat-login-v2');
   delete env.UPI_MERCHANT_VPA;
   delete env.PAYMENT_WEBHOOK_SECRET;
   delete env.EXPO_ACCESS_TOKEN;
@@ -54,13 +54,12 @@ export async function seedRidePreview(pool: Pool, phones: { passenger: string; d
     if (check.rows[0]?.db !== 'moveon_uat' || !check.rows[0].ready)
       throw new Error('Refusing to seed outside migrated moveon_uat');
     await c.query('SELECT pg_advisory_xact_lock(529841)');
-    const existing = await c.query("SELECT phone, is_demo AND EXISTS(SELECT 1 FROM documents d WHERE d.user_id=users.id AND d.storage_key='uat/fleet/'||users.id::text) AS extra FROM users");
+
     const prior = await c.query(
       "SELECT phone FROM users JOIN vehicles ON users.id=vehicles.owner_id WHERE registration_number='UAT-CAR'",
     );
     if (prior.rows.length && prior.rows[0].phone !== phones.driver) throw new Error('Use the original UAT driver');
-    if (existing.rows.some((row) => ![phones.driver,phones.passenger].includes(row.phone) && !row.extra))
-      throw new Error('Use the original UAT tester pair');
+
     for(const [key,phone] of Object.entries(phones)){
       if(!key.startsWith('extra')) continue;
       const {rows}=await c.query("INSERT INTO users(phone,full_name,is_demo) VALUES($1,$2,true) ON CONFLICT(phone) DO UPDATE SET phone=EXCLUDED.phone WHERE users.is_demo RETURNING id",[phone,'Test fleet '+key]);

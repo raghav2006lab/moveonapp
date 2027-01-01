@@ -6,6 +6,7 @@ import { useTheme } from '../theme';
 import { rupees } from '../format';
 
 type State = {
+  testOnly?:boolean;
   amount: number;
   ended: boolean;
   boarded:boolean;
@@ -82,6 +83,10 @@ export function TripPayment({
     ]);
   const field = { padding: 10, color: t.text, backgroundColor: t.bg, borderRadius: 8 };
   if (!state) return <Button title={error || 'Loading fare…'} onPress={refresh} />;
+  if(state.testOnly&&state.ended)return <View style={{gap:10,alignItems:'center'}}>
+   <Text style={{color:t.text,fontSize:18,fontWeight:'800'}}>Test QR · {rupees(state.amount)}</Text>
+   {!!state.qr&&<Image source={{uri:state.qr}} style={{width:210,height:210}}/>}
+   <Text style={{color:t.sub}}>Trip finished. No money will be collected or settled.</Text></View>;
   const s = state,
     p = s.proposal;
   return (

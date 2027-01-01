@@ -14,7 +14,7 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import Feather from "@expo/vector-icons/Feather";
 import * as SecureStore from "expo-secure-store";
 import { api } from "./api/client";
-import type { Mode } from "./TrialOptions";
+type Mode="Bike"|"Cab"|"Auto"|"Mini-truck";
 import { useTheme } from "./theme";
 import { useAuth } from "./auth/AuthContext";
 import {
@@ -50,7 +50,7 @@ type Draft = Profile & {
   checks: string[];
   step: number;
 };
-const path = "/instant/driver-profile";
+const path = "/dispatch/profile";
 const initial: Draft = {
   name: "",
   city: "",
@@ -67,6 +67,7 @@ const initial: Draft = {
 const options: [Mode, string, string][] = [
   ["Bike", "Bike", "Motorcycle or scooter"],
   ["Cab", "Commercial car", "Drive a licensed cab"],
+  ["Mini-truck","Mini-truck","Local and intercity parcels"],
   ["Auto", "Auto rickshaw", "Three-wheeler trips"],
 ];
 const tasks = [
@@ -118,6 +119,7 @@ export function DriverHome({
         ? { profile: null, simulated: false, last4: u.phone.slice(-4) }
         : await api<RecordData>(path);
       const k = (full ? "driver_application_" : "driver_preview_") + u.id;
+      await SecureStore.setItemAsync("active_driver_draft",k);
       const raw = await SecureStore.getItemAsync(k);
       const draft: Partial<Draft> = raw ? JSON.parse(raw) : {};
       if (!alive) return;
@@ -257,10 +259,6 @@ export function DriverHome({
   if (data?.profile && step < 0 && children)
     return (
       <SafeAreaView style={{ flex: 1, backgroundColor: t.bg }}>
-        <ScrollView
-          contentContainerStyle={{ padding: 16, gap: 16 }}
-          keyboardShouldPersistTaps="handled"
-        >
           {children(
             data.profile,
             () => {
@@ -269,7 +267,7 @@ export function DriverHome({
             },
             data.simulated,
           )}
-        </ScrollView>
+
       </SafeAreaView>
     );
   const enabled =
@@ -442,7 +440,7 @@ export function DriverHome({
                             {locked ? "Preview only" : caption}
                           </Text>
                         </View>
-                        <Motor index={i} />
+                        {id==="Mini-truck"?<Feather name="truck" color={green} size={44}/>:<Motor index={i===3?2:i} />}
                       </Pressable>
                     );
                   })}

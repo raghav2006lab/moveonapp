@@ -1,3 +1,4 @@
+import * as FS from 'expo-file-system';
 import {stopGPS} from '../tripLocation';
 import { disableAlerts } from '../alerts';
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
@@ -43,18 +44,32 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [login, promptLogin] = useState(false);
   const [status, setStatus] = useState<Status>('loading');
 
+  const clearing=React.useRef(false);
+  const generation=React.useRef(0);
+  const marker=FS.documentDirectory+'moveon-login-v2';
   const clear = useCallback(async () => {
-    reset((n) => n + 1);
-    promptLogin(false);
+    if(clearing.current)return;
+    clearing.current=true;
+    generation.current++;
     setToken(null);
-    await stopGPS().catch(()=>{});
-    try {
-      await SecureStore.deleteItemAsync(KEY);
-    } catch {
-      /* nothing stored */
-    }
+    setStatus('loading');
+    reset(n=>n+1);
+    promptLogin(false);
+    await Promise.allSettled([
+      FS.deleteAsync(marker,{idempotent:true}),
+      SecureStore.deleteItemAsync(KEY),
+      SecureStore.deleteItemAsync('moveon.alerts'),
+      stopGPS(),
+      (async()=>{
+        const draft=await SecureStore.getItemAsync('active_driver_draft');
+        if(draft&&/^driver_(preview|application)_[a-f0-9-]+$/i.test(draft))await SecureStore.deleteItemAsync(draft);
+        await SecureStore.deleteItemAsync('active_driver_draft');
+      })(),
+      (async()=>{const {GoogleSignin}=require('@react-native-google-signin/google-signin');await GoogleSignin.signOut()})()
+    ]);
+    clearing.current=false;
     setStatus('signedOut');
-  }, []);
+  }, [marker]);
 
   useEffect(() => {
     setUnauthorizedHandler(() => {
@@ -68,14 +83,17 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     (async () => {
       let saved: string | null = null;
       try {
-        saved = await SecureStore.getItemAsync(KEY);
+        if((await FS.getInfoAsync(marker)).exists)saved = await SecureStore.getItemAsync(KEY);
       } catch {
-        if (alive) setStatus('signedOut'); return;
+        if (alive) await clear(); return;
       }
       if (!alive) return;
       if (saved && !expired(saved)) {
         setToken(saved);
-        setStatus('signedIn');
+        try {await api('/profile')} catch(e){
+          if(e instanceof ApiError&&e.status===401)return;
+        }
+        if(alive&&!clearing.current)setStatus('signedIn');
       } else {
         await clear();
       }
@@ -91,6 +109,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setToken(t);
     try {
       await SecureStore.setItemAsync(KEY, t);
+      await FS.writeAsStringAsync(marker,'v2');
     } catch {}
     promptLogin(false);
     setStatus('signedIn');
@@ -102,7 +121,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       promptLogin,
       session,
       google: async (idToken) => {
+        const version=generation.current;
         const r = await api<{ token?: string }>('/auth/google', { method: 'POST', body: { idToken } });
+        if(version!==generation.current)throw new ApiError(0,'Session changed');
         if (!r.token) return false;
         await accept(r.token);
         return true;
@@ -112,6 +133,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         await api('/auth/otp/request', { method: 'POST', body: { phone: phoneForServer(phone) } });
       },
       signIn: async (phone, code, googleToken) => {
+        const version=generation.current;
         const res = await api<{ token?: string; accessToken?: string }>('/auth/otp/verify', {
           method: 'POST',
           body: { phone: phoneForServer(phone), code, googleToken },
@@ -122,7 +144,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       },
       signOut: async () => {
         try {
-          await disableAlerts();
+          await Promise.race([
+            Promise.allSettled([disableAlerts(),process.env.EXPO_PUBLIC_APP_VARIANT==='driver'
+              ? api('/dispatch',{method:'POST',body:{role:'driver',action:'offline'}})
+              : Promise.resolve()]),
+            new Promise(resolve=>setTimeout(resolve,1800))
+          ]);
         } catch {
           /* Allow offline logout. */
         }

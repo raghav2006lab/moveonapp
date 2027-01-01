@@ -23,11 +23,20 @@ export class TwoFactorOtp implements SmsProvider {
       const response = await fetch('https://2factor.in/API/V1/' + path.map(encodeURIComponent).join('/'), {
         method: 'POST', redirect: 'error', signal: AbortSignal.timeout(8000),
       });
-      if (!response.ok) throw unavailable();
+      if(!response.ok){
+        console.warn('2Factor SMS HTTP failure',response.status);
+        throw unavailable();
+      }
       const data = await response.json() as {Status?:string; Details?:string};
+      if(data.Status!=='Success'){
+        const hint=String(data.Details||'');
+        const reason=/balance|credit/i.test(hint)?'balance':/template|dlt|sender/i.test(hint)?'sender/template':/invalid key|api key/i.test(hint)?'key':/limit/i.test(hint)?'rate limit':'delivery';
+        console.warn('2Factor rejected SMS request',reason);
+      }
       if (data.Status !== 'Success' || typeof data.Details !== 'string' || !data.Details.trim())
         throw unavailable();
     } catch {
+      console.warn('2Factor SMS request failed. Check provider balance, delivery logs and approved OTP template. No voice retry requested.');
       // Do not forward provider errors to clients or retry a potentially billable send.
       throw unavailable();
     }

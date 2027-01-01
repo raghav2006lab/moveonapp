@@ -1,3 +1,4 @@
+import {enableSandbox} from './sandbox';
 import { configureRidePreview, seedRidePreview } from './ride-preview';
 import { PG_POOL } from './db/db.module';
 import { otpConfigured } from './modules/auth/twofactor';
@@ -33,7 +34,8 @@ async function bootstrap() {
   const search = preview && process.env.MOVEON_SEARCH_PREVIEW === 'true';
   const testers = process.env.MOVEON_UAT_DRIVER_PHONE?.trim() ? configureRidePreview(process.env) : undefined;
   if (testers) {
-    Logger.warn('Isolated ride preview. Allowlisted test phones only. No real payments.');
+    enableSandbox();
+    Logger.warn('Isolated ride preview. Indian mobile OTP required. QR preview only.');
   } else if (search) {
     Logger.warn('Restricted search preview. Test phone login and ride search only.');
   } else if (preview) {

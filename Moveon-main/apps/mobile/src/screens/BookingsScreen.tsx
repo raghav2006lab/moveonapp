@@ -1,3 +1,4 @@
+import {Preview} from '../theme';
 import {useAuth} from '../auth/AuthContext';
 import { TripOverview } from '../components/TripOverview';
 import { useRoute, CommonActions } from '@react-navigation/native';
@@ -21,6 +22,7 @@ import type { RootStackParamList } from '../navigation/types';
 /** Booking, payment and journey are shown as three separate statuses: paid never means the trip is done. */
 export function BookingsScreen() {
   const {status}=useAuth(); const guest=status!=='signedIn';
+  const trial=React.useContext(Preview);
   const t = useTheme();
   const insets = useSafeAreaInsets();
   const nav = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
@@ -86,8 +88,8 @@ export function BookingsScreen() {
             <Text style={{ color: t.text, fontWeight: '700' }}>{b.route}</Text>
             <Text style={{ color: t.sub }}>{b.when}</Text>
             <Text style={{ color: t.text }}>Booking: {bookingLabel(b.bookingStatus)}</Text>
-            <Text style={{ color: t.text }}>Payment: {paymentLabel(b.paymentStatus)}</Text>
-            <Text style={{ color: t.text }}>Journey: {tripLabel(b.tripStatus)}</Text>
+            <Text style={{ color: t.text }}>Payment: {(trial?'Sandbox · no charge':paymentLabel(b.paymentStatus))}</Text>
+            <Text style={{ color: t.text }}>Journey: {(trial&&b.bookingStatus==='COMPLETED'?'Completed':tripLabel(b.tripStatus))}</Text>
           </View>
         ))}
       </ScrollView>
@@ -186,7 +188,7 @@ export function BookingsScreen() {
               <Pressable
                 onPress={() => nav.navigate('BookingDetail', { bookingId: b.bookingId })}
                 accessibilityRole="button"
-                accessibilityLabel={`${b.origin} to ${b.destination}. ${formatDeparture(b.departsAt)}. ${bookingLabel(b.bookingStatus)}. ${paymentLabel(b.paymentStatus)}.`}
+                accessibilityLabel={`${b.origin} to ${b.destination}. ${formatDeparture(b.departsAt)}. ${bookingLabel(b.bookingStatus)}. ${(trial?'Sandbox · no charge':paymentLabel(b.paymentStatus))}.`}
                 style={{
                   backgroundColor: t.surface,
                   borderColor: t.border,
@@ -207,8 +209,8 @@ export function BookingsScreen() {
                 </Text>
                 <Text style={{ color: t.primary, fontWeight: '700' }}>{rupees(b.payablePaise)}</Text>
                 <Text style={{ color: t.text }}>
-                  {bookingLabel(b.bookingStatus)} {'\u00b7'} {paymentLabel(b.paymentStatus)} {'\u00b7'}{' '}
-                  {tripLabel(b.tripStatus)}
+                  {bookingLabel(b.bookingStatus)} {'\u00b7'} {(trial?'Sandbox · no charge':paymentLabel(b.paymentStatus))} {'\u00b7'}{' '}
+                  {(trial&&b.bookingStatus==='COMPLETED'?'Completed':tripLabel(b.tripStatus))}
                 </Text>
               </Pressable>
               {b.bookingStatus === 'CONFIRMED' && (

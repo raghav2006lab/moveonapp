@@ -13,7 +13,7 @@ export const setToken = (t: string | null) => { token = t; };
 /** Called when the server says the login is no longer valid, so the app can send the person back to sign in. */
 export const setUnauthorizedHandler = (fn: (() => void) | null) => { onUnauthorized = fn; };
 
-const TIMEOUT_MS = 15000;
+const TIMEOUT_MS = 65000;
 
 function messageFrom(body: unknown, fallback: string): string {
   const m = (body as { message?: unknown } | null)?.message;
@@ -43,6 +43,7 @@ export async function api<T>(path: string, opts: { method?: 'GET' | 'POST' | 'PU
   }
   let data: unknown = null;
   try { data = await res.json(); } catch { /* empty or non-JSON body */ }
+  if(sessionToken!==token)throw new ApiError(0,'Account changed. Please refresh.');
   if (!res.ok) {
     if (res.status === 401 && token && token===sessionToken && onUnauthorized) onUnauthorized();
     const fallback = res.status === 429 ? 'Too many tries. Please wait a bit.' : res.status >= 500 ? 'Something went wrong on our side. Please try again.' : 'Request failed.';

@@ -37,6 +37,7 @@ async function setup(t, preview = false, extra = "") {
       configureRidePreview({ ...process.env, MOVEON_UAT_DRIVER_PHONE: config.MOVEON_OTP_TEST_PHONE }),
     );
     phones = configureRidePreview(process.env);
+    if(preview==="open"){load("sandbox").enableSandbox();delete require.cache[require.resolve("../dist/apps/api/src/ride-preview.module")];}
     assert.equal(new URL(process.env.DATABASE_URL).pathname, '/moveon_uat');
     assert.equal(process.env.PAYMENT_WEBHOOK_SECRET, undefined);
   }
@@ -625,4 +626,73 @@ test('preview driver setup survives sign-in and isolates the same phone passenge
   assert.equal(rider.wallet,undefined);
   await drive('start',{id,pin:rider.trip.pin});
   assert.equal((await drive('finish',{id})).wallet.gross,trip.fare*100);
+});
+
+test('open isolated preview: separate testers, parcels, matching, PIN, cancellation and non-payable QR',async t=>{
+ const {api,accounts,codes,sql}=await setup(t,'open');
+ for(const [i,role] of ['one','two','pilot','other'].entries()){
+  const phone='+91922123456'+i;
+  await api(null,'auth/otp/request',{phone:phone.slice(3)});
+  assert.match(codes.get(phone),/^\d{6}$/);
+  await api(null,'auth/otp/request',{phone},429);
+  accounts[role]=await api(null,'auth/otp/verify',{phone,code:codes.get(phone)});
+  await api(role,'profile',{fullName:'Test '+role,email:role+'@example.org'},200);
+ }
+ const from={name:'Delhi',lat:28.61,lng:77.2},to={name:'Chandigarh',lat:30.73,lng:76.78};
+ const call=(who,action,fields={},status=201)=>api(who,'dispatch',{action,role:['pilot','other'].includes(who)?'driver':'passenger',...fields},status);
+ const save=(who,vehicle)=>api(who,'dispatch/profile',{name:'Sample',vehicle,plate:'DEMO-02',city:'Delhi',colour:'Silver',model:'Sample model',simulateDocuments:true});
+ await call('pilot','location',{position:from},400);
+ for(const d of ['pilot','other']){await save(d,'Bike');await call(d,'location',{position:from})}
+ const request={kind:'ride',vehicle:'Bike',from,to};
+ const {trip:{id}}=await call('one','request',request);
+ await call('one','request',request,400);
+ assert.equal((await call('two','status')).trip,null);
+ const local={...request,kind:'local',pickupCity:'Delhi',dropCity:'Delhi',parcel:'Books 1 kg',to:{name:'Market',lat:28.66,lng:77.2}};
+ const r=await call('two','request',local);
+ assert.equal((await call('pilot','status')).offers.length,2);
+ await call('two','cancel',{id},400);
+ await call('two','cancel',{id:r.trip.id});
+ assert.equal((await call('pilot','accept',{id})).trip.pin,undefined);
+ await call('other','accept',{id},400);
+ const {trip}=await call('one','status');
+ assert.match(trip.pin,/^\d{4}$/);
+ assert.equal(trip.position.lat,from.lat);
+ await call('one','message',{id,text:'At the main gate'});
+ assert.equal((await call('pilot','status')).trip.messages[0].text,'At the main gate');
+ await call('two','message',{id,text:'Unrelated'},400);
+ await call('pilot','start',{id,pin:trip.pin==='1000'?'1001':'1000'},400);
+ await call('pilot','start',{id,pin:trip.pin});
+ await call('one','cancel',{id},400);
+ await call('pilot','finish',{id});
+ assert.match((await call('one','qr',{id})).qr,/^data:image\/png/);
+ await call('two','qr',{id},403);
+ await call('pilot','settle',{id},400);
+ await call('pilot','offline');
+ assert.equal((await call('pilot','status')).online,false);
+ for(const kind of ['local','intercity']){
+  await save('pilot','Mini-truck');
+  await call('pilot','location',{position:from});
+  const r=await call('one','request',{...local,kind,dropCity:kind==='local'?'Delhi':'Chandigarh',vehicle:'Mini-truck',to:kind==='local'?local.to:to,at:Date.now()+60000});
+  const id=r.trip.id;
+  await call('pilot','accept',{id});
+  const pin=(await call('one','status')).trip.pin;
+  await call('pilot','start',{id,pin});
+  await call('pilot','finish',{id});
+ }
+ assert.equal((await call('one','status')).history.length,3);
+ const v=await api('two','dispatch/carpool',{});
+ const options=await api('two','listings/options');
+ const {listingId}=await api('two','listings',{category:'CAR_POOL',locationAllowed:true,cityId:options.cities[0].id,vehicleId:v.id,origin:from,dest:to,totalSeats:2,pricePerSeat:20000,departsAt:new Date(Date.now()+600000).toISOString()});
+ assert.equal((await api('one','search?fromLat=28.61&fromLng=77.2&toLat=30.73&toLng=76.78'))[0].listingId,listingId);
+ const book=()=>api('one','checkout/bookings',{listingId,seats:2,idempotencyKey:randomUUID()});
+ const b=await book();
+ await api('one','bookings/'+b.bookingId+'/cancel',{});
+ const {bookingId}=await book();
+ const {otp}=await api('one','trips/'+bookingId+'/otp');
+ await api('two','trips/'+bookingId+'/verify-otp',{code:otp});
+ await api('two','bookings/'+bookingId+'/complete',{});
+ assert.equal((await api('one','my/bookings/'+bookingId)).bookingStatus,'COMPLETED');
+ assert.match((await api('one','payments/'+bookingId+'/status',{})).qr,/^data:image/);
+ await api('two','payments/'+bookingId+'/cash',{amount:40000},403);
+ assert.equal((await sql("SELECT id FROM payments WHERE status='SUCCESS'")).rows.length,0);
 });

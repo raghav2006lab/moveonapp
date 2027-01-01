@@ -14,7 +14,7 @@ import { LoginScreen } from './src/screens/LoginScreen';
 /** Demo mode (no server address) skips sign in. Guest navigation survives sign-in. */
 function Gate() {
   const { status, configured, login, promptLogin, session } = useAuth();
-  const [testing, setTesting] = React.useState(false);
+  const [testing, setTesting] = React.useState(process.env.EXPO_PUBLIC_APP_VARIANT==='passenger');
   React.useEffect(() => {
     if (!configured) return;
     let active = true;

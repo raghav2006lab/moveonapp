@@ -1,3 +1,4 @@
+import {Preview} from '../theme';
 import { RouteActions } from '../components/RouteActions';
 import { TripTools } from '../components/TripTools';
 import React, { useCallback, useEffect, useState } from 'react';
@@ -24,6 +25,7 @@ function Row({ label, value, color }: { label: string; value: string; color?: st
 }
 
 export function BookingDetailScreen({ route }: NativeStackScreenProps<RootStackParamList, 'BookingDetail'>) {
+  const trial=React.useContext(Preview);
   const t = useTheme();
   const { bookingId } = route.params;
   const [b, setB] = useState<BookingDetail | null>(null);
@@ -69,11 +71,11 @@ export function BookingDetailScreen({ route }: NativeStackScreenProps<RootStackP
       <View style={{ backgroundColor: t.surface, borderColor: t.border, borderWidth: 1, borderRadius: 16, padding: 16, gap: 8 }}>
         <Text accessibilityRole="header" style={{ color: t.text, fontSize: 18, fontWeight: '800' }}>{headline}</Text>
         <Row label="Booking" value={bookingLabel(b.bookingStatus)} />
-        <Row label="Payment" value={paymentLabel(b.paymentStatus)} color={b.paymentStatus === 'FAILED' ? palette.errorCoral : undefined} />
-        <Row label="Journey" value={tripLabel(b.tripStatus)} />
+        <Row label="Payment" value={(trial?'Sandbox · no charge':paymentLabel(b.paymentStatus))} color={b.paymentStatus === 'FAILED' ? palette.errorCoral : undefined} />
+        <Row label="Journey" value={(trial&&b.bookingStatus==='COMPLETED'?'Completed':tripLabel(b.tripStatus))} />
       </View>
 
-      {["CONFIRMED","CANCELLED"].includes(b.bookingStatus) && <TripPayment key={`payment-${bookingId}`} id={bookingId} boarded={b.boarded} reload={load} />}
+      {["CONFIRMED","CANCELLED","COMPLETED"].includes(b.bookingStatus) && <TripPayment key={`payment-${bookingId}`} id={bookingId} boarded={b.boarded} reload={load} />}
       {b.bookingStatus === "CONFIRMED" && b.tripStatus!=="COMPLETED" && <TripTools key={`tools-${bookingId}`} id={bookingId} boarded={b.boarded} />}
       <FeeBreakdown title="Amount" rows={[
         { label: 'Ticket', amountPaise: b.basePaise },
