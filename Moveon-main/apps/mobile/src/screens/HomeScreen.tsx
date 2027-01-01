@@ -1,15 +1,17 @@
-import {searches, type Service} from '../rideChoices';
-import {Dispatch} from '../Dispatch';
-import {Preview} from '../theme';
-import {Updates} from '../components/Updates';
+import { JourneySearch } from '../components/JourneySearch';
+import { useAuth } from '../auth/AuthContext';
+import { type Service } from '../rideChoices';
+import { Dispatch } from '../Dispatch';
+
+import { Updates } from '../components/Updates';
 import React, { useState } from 'react';
 import { View, Text, Pressable, ScrollView } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { CommonActions, useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import Feather from '@expo/vector-icons/Feather';
-import { categoryMeta, CategoryKey, useTheme } from '../theme';
-import { SearchCard } from '../components/SearchCard';
+import { useTheme } from '../theme';
+
 import { Choice, Shortcut } from '../components/Controls';
 import type { RootStackParamList } from '../navigation/types';
 import { useTripsTab } from '../components/TripOverview';
@@ -20,13 +22,18 @@ export function HomeScreen() {
     insets = useSafeAreaInsets(),
     open = useTripsTab();
   const nav = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
-  const trial=React.useContext(Preview);
-  const [service,choose]=useState<Service>('Instant rides');
-  const [category, select] = useState<CategoryKey>();
+  const { session } = useAuth();
+  const [service, choose] = useState<Service>('Instant rides');
+
   return (
     <ScrollView
       style={{ backgroundColor: t.bg }}
-      contentContainerStyle={{ paddingTop: insets.top + 14, paddingHorizontal: 16, paddingBottom: 32, gap: 15 }}
+      contentContainerStyle={{
+        paddingTop: insets.top + 14,
+        paddingHorizontal: 16,
+        paddingBottom: 32,
+        gap: 15,
+      }}
       keyboardShouldPersistTaps="handled"
     >
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
@@ -53,28 +60,58 @@ export function HomeScreen() {
         </Pressable>
       </View>
       <Text style={{ color: t.text, fontSize: 29, fontWeight: '800', letterSpacing: -0.8 }}>Where to?</Text>
-      {!API_CONFIGURED && <Text style={{ color: t.danger }}>Offline demo · Connect to the API to search.</Text>}
-      {trial&&<View style={{flexDirection:'row',flexWrap:'wrap',gap:7}}>
-       {(['Instant rides','Carpool','Office commute','Bus'] as Service[]).map(s=><Choice key={s} text={s} on={service===s} press={()=>choose(s)}/>)}
-      </View>}
-      {trial&&(service==='Instant rides'||service==='Parcel')?<><Dispatch key={service} parcelMode={service==='Parcel'}/><Choice text={service==='Parcel'?'Back to instant rides':'Send a parcel'} on={false} press={()=>choose(service==='Parcel'?'Instant rides':'Parcel')}/></>:<>
-      {trial&&<Text style={{color:t.text,fontSize:20,fontWeight:'700'}}>{service==='Bus'?'Find a bus':service==='Office commute'?'Find an office pool':'Find a carpool'}</Text>}
-      {!trial&&<>
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8 }}>
-        <Choice text="All rides" on={!category} press={() => select(undefined)} />
-        {(Object.keys(categoryMeta) as CategoryKey[]).map((c) => (
-          <Choice
-            key={c}
-            text={categoryMeta[c].label}
-            on={c === category}
-            press={() => select(category === c ? undefined : c)}
-          />
+      {!API_CONFIGURED && (
+        <Text style={{ color: t.danger }}>Offline demo · Connect to the API to search.</Text>
+      )}
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+        {(['Instant rides', 'Carpool', 'Office commute', 'Bus'] as Service[]).map((v, i) => (
+          <Pressable
+            key={v}
+            accessibilityRole="tab"
+            accessibilityState={{ selected: service === v }}
+            onPress={() => choose(v)}
+            style={{
+              flexDirection: 'row',
+              alignItems: 'center',
+              justifyContent: 'center',
+              gap: 6,
+              width: '48%',
+              borderRadius: 16,
+              minHeight: 54,
+              padding: 6,
+              backgroundColor: service === v ? t.primary : t.surface,
+              borderWidth: 1,
+              borderColor: service === v ? t.primary : t.border,
+            }}
+          >
+            <Feather
+              name={(['navigation', 'users', 'briefcase', 'map'] as const)[i]}
+              size={18}
+              color={service === v ? 'white' : t.primary}
+            />
+            <Text style={{ fontWeight: '700', flexShrink: 1, color: service === v ? 'white' : t.text }}>
+              {v}
+            </Text>
+          </Pressable>
         ))}
-      </ScrollView>
-      </>}
-      <SearchCard onSearch={(q) => nav.navigate('Results', { ...q, category:trial&&service in searches?searches[service as keyof typeof searches]:category })} />
-      </>}
-      <Updates/>
+      </View>
+      {service === 'Instant rides' || service === 'Parcel' ? (
+        <>
+          <Dispatch key={service} parcelMode={service === 'Parcel'} />
+          <Choice
+            text={service === 'Parcel' ? 'Back to instant rides' : 'Send a parcel'}
+            on={false}
+            press={() => choose(service === 'Parcel' ? 'Instant rides' : 'Parcel')}
+          />
+        </>
+      ) : (
+        <JourneySearch
+          key={service + session}
+          service={service}
+          onSearch={(q) => nav.navigate('Results', q)}
+        />
+      )}
+      <Updates />
       <Pressable
         accessibilityRole="button"
         onPress={() => nav.navigate('Assistant')}

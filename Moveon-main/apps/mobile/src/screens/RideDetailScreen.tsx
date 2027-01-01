@@ -1,9 +1,9 @@
-import {Preview} from '../theme';
+import { Preview } from '../theme';
 import { useAuth } from '../auth/AuthContext';
 import { PersonalInfo } from '../components/RideSetup';
 import { RouteActions } from '../components/RouteActions';
 import React, { useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Pressable, ScrollView, Text, View } from 'react-native';
+import { Alert, ActivityIndicator, Pressable, ScrollView, Text, View } from 'react-native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { palette, categoryMeta, useTheme } from '../theme';
 import { api, ApiError } from '../api/client';
@@ -22,14 +22,21 @@ export function RideDetailScreen({
 }: NativeStackScreenProps<RootStackParamList, 'RideDetail'>) {
   const { status, promptLogin } = useAuth();
   const guest = status !== 'signedIn';
-  const trial=React.useContext(Preview);
+  const trial = React.useContext(Preview);
   const t = useTheme();
   const [ride, refresh] = useState(route.params.ride);
   const [checked, check] = useState(false);
   useEffect(() => {
     if (guest) return;
     let live = true;
-    api<typeof ride>('/ride-summary?id=' + ride.listingId+'&boarding='+(ride.boarding||'')+'&alighting='+(ride.alighting||''))
+    api<typeof ride>(
+      '/ride-summary?id=' +
+        ride.listingId +
+        '&boarding=' +
+        (ride.boarding || '') +
+        '&alighting=' +
+        (ride.alighting || ''),
+    )
       .then((r) => {
         if (live) {
           refresh(r);
@@ -64,7 +71,8 @@ export function RideDetailScreen({
     ride.availableSeats === ride.totalSeats &&
     ride.availableSeats <= 10;
   const count = isBus ? labels.length : whole ? ride.availableSeats : seats;
-  const gross = count * ride.pricePerSeat;
+  const [dates, selectDates] = useState<string[]>([]);
+  const gross = count * ride.pricePerSeat * (1 + dates.length);
   const discount = useCashback ? Math.min(balance ?? 0, Math.max(0, gross - 100)) : 0;
   useEffect(() => {
     let mounted = true;
@@ -83,7 +91,7 @@ export function RideDetailScreen({
   // A new key for a changed order, so the server never replays an older, different one. Same order, same key: a retry is safe.
   useEffect(() => {
     key.current = newKey();
-  }, [count, labels.join(','), whole, useCashback]);
+  }, [count, labels.join(','), whole, useCashback, dates.join(',')]);
 
   useEffect(() => {
     if (guest || !isBus) return;
@@ -110,13 +118,21 @@ export function RideDetailScreen({
     setError(null);
     try {
       const r = await createBooking({
-        listingId: ride.listingId, boarding:ride.boarding,alighting:ride.alighting,
+        extraDates: dates,
+        listingId: ride.listingId,
+        boarding: ride.boarding,
+        alighting: ride.alighting,
         seats: count,
         fullVehicle: whole || undefined,
         seatLabels: isBus ? labels : undefined,
         applyCashback: useCashback || undefined,
         idempotencyKey: key.current,
       });
+      if (dates.length)
+        Alert.alert(
+          'Commute confirmed',
+          String(dates.length + 1) + ' trips are now in My Rides. Each can be cancelled separately.',
+        );
       navigation.replace('BookingDetail', { bookingId: r.bookingId });
     } catch (e) {
       setError(e instanceof ApiError ? e.message : 'Something went wrong. Please try again.');
@@ -131,7 +147,12 @@ export function RideDetailScreen({
       contentContainerStyle={{ padding: 16, gap: 16, paddingBottom: 40 }}
     >
       {!guest && <RouteActions ride={ride} seats={count || route.params.seats} />}
-      {!!(ride.boarding||ride.alighting)&&<Text style={{color:t.primary}}>Intermediate stop · Full listed fare applies. Time shown is the driver’s initial departure. Confirm the meeting time in chat.</Text>}
+      {!!(ride.boarding || ride.alighting) && (
+        <Text style={{ color: t.primary }}>
+          Intermediate stop · Full listed fare applies. Time shown is the driver’s initial departure. Confirm
+          the meeting time in chat.
+        </Text>
+      )}
       <View style={{ gap: 4 }}>
         <Text style={{ color: t.dark ? t.primary : m.color, fontWeight: '700' }}>{m.label}</Text>
         <Text style={{ color: t.text, fontSize: 22, fontWeight: '800' }}>
@@ -199,9 +220,37 @@ export function RideDetailScreen({
         </View>
       )}
 
+      {ride.category === 'OFFICE_COMMUTE' && !!ride.departures?.length && (
+        <View style={{ gap: 6 }}>
+          <Text style={{ color: t.text, fontWeight: '700', fontSize: 17 }}>Repeat this commute</Text>
+          <Text style={{ color: t.sub }}>
+            Choose extra dates. Each day appears separately in My Rides. If any date is full, none are booked.
+          </Text>
+          {ride.departures
+            .filter((d) => d.id !== ride.listingId)
+            .map((d) => (
+              <Pressable
+                key={d.id}
+                accessibilityRole="checkbox"
+                accessibilityState={{ checked: dates.includes(d.id) }}
+                disabled={busy}
+                style={{ minHeight: 48, padding: 12, backgroundColor: t.surface, borderRadius: 12 }}
+                onPress={() => {
+                  setUseCashback(false);
+                  selectDates((old) => (old.includes(d.id) ? old.filter((x) => x !== d.id) : [...old, d.id]));
+                }}
+              >
+                <Text style={{ color: dates.includes(d.id) ? t.primary : t.text }}>
+                  {dates.includes(d.id) ? '✓  ' : '＋  '}
+                  {formatDeparture(d.at)}
+                </Text>
+              </Pressable>
+            ))}
+        </View>
+      )}
       {count > 0 ? (
         <FeeBreakdown
-          title="Your price"
+          title={dates.length ? dates.length + 1 + ' departures · total' : 'Your price'}
           rows={[
             {
               label: `${rupees(ride.pricePerSeat)} \u00d7 ${count} seat${count === 1 ? '' : 's'}`,
@@ -218,38 +267,42 @@ export function RideDetailScreen({
         />
       ) : null}
       <Text style={{ color: t.sub, fontSize: 12 }}>
-        {trial?'Test booking · A non-payable QR will appear after drop-off.':'Pay at drop-off. No-shows and unannounced cancellations may incur ₹20–30 after review.'}
+        {trial
+          ? 'Test booking · A non-payable QR will appear after drop-off.'
+          : 'Pay at drop-off. No-shows and unannounced cancellations may incur ₹20–30 after review.'}
       </Text>
 
       {!guest && (
         <>
-          {!trial&&<Pressable
-            disabled={busy || !balance}
-            onPress={() => setUseCashback(!useCashback)}
-            accessibilityRole="checkbox"
-            accessibilityState={{ checked: useCashback }}
-            style={{ minHeight: 48, flexDirection: 'row', alignItems: 'center', gap: 12 }}
-          >
-            <View
-              style={{
-                width: 24,
-                height: 24,
-                borderRadius: 6,
-                borderWidth: 2,
-                borderColor: palette.deepIndigo,
-                backgroundColor: useCashback ? palette.deepIndigo : 'transparent',
-                alignItems: 'center',
-                justifyContent: 'center',
-              }}
+          {!trial && (
+            <Pressable
+              disabled={busy || !balance || dates.length > 0}
+              onPress={() => setUseCashback(!useCashback)}
+              accessibilityRole="checkbox"
+              accessibilityState={{ checked: useCashback }}
+              style={{ minHeight: 48, flexDirection: 'row', alignItems: 'center', gap: 12 }}
             >
-              {useCashback ? <Text style={{ color: '#fff', fontWeight: '800' }}>{'\u2713'}</Text> : null}
-            </View>
-            <Text style={{ color: t.text, flex: 1 }}>
-              {balance === undefined
-                ? 'Cashback balance unavailable'
-                : 'Use cashback · ' + rupees(balance) + ' available'}
-            </Text>
-          </Pressable>}
+              <View
+                style={{
+                  width: 24,
+                  height: 24,
+                  borderRadius: 6,
+                  borderWidth: 2,
+                  borderColor: palette.deepIndigo,
+                  backgroundColor: useCashback ? palette.deepIndigo : 'transparent',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                }}
+              >
+                {useCashback ? <Text style={{ color: '#fff', fontWeight: '800' }}>{'\u2713'}</Text> : null}
+              </View>
+              <Text style={{ color: t.text, flex: 1 }}>
+                {balance === undefined
+                  ? 'Cashback balance unavailable'
+                  : 'Use cashback · ' + rupees(balance) + ' available'}
+              </Text>
+            </Pressable>
+          )}
 
           <PersonalInfo ready={ready} />
         </>
@@ -285,7 +338,9 @@ export function RideDetailScreen({
                   ? 'Complete your profile to book'
                   : count < 1
                     ? 'Choose a seat'
-                    : trial?'Confirm test booking':'Book · pay after ride'}
+                    : trial
+                      ? 'Confirm test booking'
+                      : 'Book · pay after ride'}
           </Text>
         )}
       </Pressable>

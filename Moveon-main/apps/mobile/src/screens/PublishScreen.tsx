@@ -1,6 +1,7 @@
-import {RoutePreview} from '../components/RoutePreview';
-import {useAuth} from '../auth/AuthContext';
-import {Button} from '../components/Controls';
+import { Weekdays } from '../components/JourneySearch';
+import { RoutePreview } from '../components/RoutePreview';
+import { useAuth } from '../auth/AuthContext';
+import { Button } from '../components/Controls';
 import { useTripsTab } from '../components/TripOverview';
 import { useFocusEffect } from '@react-navigation/native';
 import { DeparturePicker } from '../components/DeparturePicker';
@@ -13,20 +14,22 @@ import { PersonalInfo, Vehicles } from '../components/RideSetup';
 import { PlaceField } from '../components/SearchCard';
 import { allowLocation } from '../components/MapPin';
 import { Place, CITIES } from '../places';
-import { Alert,  ScrollView, View, Text, TextInput, Pressable } from 'react-native';
+import { Alert, ScrollView, View, Text, TextInput, Pressable } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { Preview,useTheme, palette, categoryMeta, CategoryKey } from '../theme';
+import { Preview, useTheme, palette, categoryMeta, CategoryKey } from '../theme';
 import { FeeBreakdown } from '../components/FeeBreakdown';
 import { previewPlatformFee, inr } from '@moveon/shared';
 
-const publishable: Exclude<CategoryKey, 'BUS'>[] = ['CAR_POOL', 'TAXI', 'BIKE_POOL', 'OFFICE_COMMUTE'];
+const publishable: Exclude<CategoryKey, 'BUS'>[] = ['CAR_POOL', 'TAXI', 'OFFICE_COMMUTE'];
 
 export function PublishScreen() {
-  const {status,promptLogin}=useAuth(); const guest=status!=='signedIn';
+  const { status, promptLogin } = useAuth();
+  const guest = status !== 'signedIn';
   const t = useTheme();
   const insets = useSafeAreaInsets();
-  const trial=React.useContext(Preview);
+  const trial = React.useContext(Preview);
   const [cat, setCat] = useState<Exclude<CategoryKey, 'BUS'>>('CAR_POOL');
+  const [days, week] = useState<number[]>([1, 2, 3, 4, 5]);
   const [exclusive, setExclusive] = useState(false);
   const [amount, setAmount] = useState('');
   const [capacity, cap] = useState(1);
@@ -40,7 +43,7 @@ export function PublishScreen() {
   const [options, setOptions] = useState<Options>();
   const [cityId, city] = useState('');
   const [vehicleId, vehicle] = useState('');
-  const [stops,via]=useState<(Place|null)[]>([]);
+  const [stops, via] = useState<(Place | null)[]>([]);
   const [origin, pick] = useState<Place | null>(null);
   const [target, drop] = useState<Place | null>(null);
   const [complete, ready] = useState(false);
@@ -61,6 +64,7 @@ export function PublishScreen() {
   async function publish() {
     const source = cities.find((c) => c.id === cityId);
     const date = departure;
+    if (cat === 'OFFICE_COMMUTE' && !days.length) return Alert.alert('Choose at least one weekday');
     if (!source || !vehicleId) return Alert.alert('Select a city and verified vehicle');
     if (date.getTime() <= Date.now() || date.getTime() > Date.now() + 90 * 86400000)
       return Alert.alert('Choose a future departure within 90 days.');
@@ -69,14 +73,16 @@ export function PublishScreen() {
     setBusy(true);
     try {
       if (!complete || !origin || !target || !(await allowLocation())) return;
-      await api('/listings', {
+      const published = await api<{ listingIds: string[] }>('/listings', {
         method: 'POST',
         body: {
           locationAllowed: true,
+          weekdays: cat === 'OFFICE_COMMUTE' ? days : undefined,
           category: cat,
           cityId,
           vehicleId,
-          origin, stops:stops.filter(Boolean),
+          origin,
+          stops: stops.filter(Boolean),
           dest: target,
           departsAt: date.toISOString(),
           allowsFullVehicle: cat === 'TAXI' && exclusive,
@@ -85,14 +91,22 @@ export function PublishScreen() {
         },
       });
       depart(nextHour());
-      via([]);drop(null);
+      via([]);
+      drop(null);
       setAmount('');
       setSeats(1);
       setExclusive(false);
       open('Published');
       Alert.alert(
-        'Ride published',
-        origin.name + ' → ' + target.name + ' · ' + formatDeparture(date.toISOString()),
+        cat === 'OFFICE_COMMUTE'
+          ? published.listingIds.length + ' commute trips published'
+          : 'Ride published',
+        origin.name +
+          ' → ' +
+          target.name +
+          (cat === 'OFFICE_COMMUTE'
+            ? ' · Selected weekdays for two weeks'
+            : ' · ' + formatDeparture(date.toISOString())),
       );
     } catch (e) {
       Alert.alert(
@@ -122,7 +136,12 @@ export function PublishScreen() {
     <ScrollView
       keyboardShouldPersistTaps="handled"
       style={{ backgroundColor: t.bg }}
-      contentContainerStyle={{ paddingTop: insets.top + 12, paddingHorizontal: 16, paddingBottom: 40, gap: 16 }}
+      contentContainerStyle={{
+        paddingTop: insets.top + 12,
+        paddingHorizontal: 16,
+        paddingBottom: 40,
+        gap: 16,
+      }}
     >
       <Text style={{ color: t.text, fontSize: 24, fontWeight: '800' }}>Publish a ride</Text>
 
@@ -136,12 +155,13 @@ export function PublishScreen() {
       )}
       <Text style={{ color: t.text, fontWeight: '700', fontSize: 18 }}>1. Choose your route</Text>
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
-        {publishable.filter(c=>!trial||c==="CAR_POOL").map((c) => (
+        {publishable.map((c) => (
           <Pressable
             key={c}
             onPress={() => {
-              if(cat===c)return;
+              if (cat === c) return;
               setCat(c);
+              via([]);
               setExclusive(false);
               city('');
               pick(null);
@@ -158,11 +178,11 @@ export function PublishScreen() {
               borderRadius: 999,
               backgroundColor: cat === c ? palette.deepIndigo : t.surface,
               borderWidth: 1,
-              borderColor: cat===c?t.primary:t.border,
+              borderColor: cat === c ? t.primary : t.border,
             }}
           >
             <Text style={{ color: cat === c ? '#fff' : t.text, fontWeight: '600' }}>
-              {categoryMeta[c].label}
+              {c === 'CAR_POOL' ? 'Personal Car' : c === 'OFFICE_COMMUTE' ? 'Office commute' : 'Taxi'}
             </Text>
           </Pressable>
         ))}
@@ -175,7 +195,7 @@ export function PublishScreen() {
             ? 'Only verified commercial drivers with valid permits can publish taxi services.'
             : cat === 'BIKE_POOL'
               ? 'Available only in cities where bike pooling is legally permitted.'
-              : 'Publish one commute departure.'}
+              : 'Publish the selected weekdays for two weeks starting from the chosen date.'}
       </Text>
 
       {API_CONFIGURED && (
@@ -191,7 +211,8 @@ export function PublishScreen() {
               title={(cityId === c.id ? '✓ ' : '') + c.name + ', ' + c.state}
               onPress={() => {
                 city(c.id);
-                if (!origin || CITIES.some(p=>p.name===origin.name)) pick(CITIES.find((p) => p.name === c.name) ?? null);
+                if (!origin || CITIES.some((p) => p.name === origin.name))
+                  pick(CITIES.find((p) => p.name === c.name) ?? null);
               }}
             />
           ))}
@@ -200,9 +221,9 @@ export function PublishScreen() {
             value={origin}
             onChange={(p) => {
               pick(p);
-              const area=p?.name.split(',').pop()?.trim();
-              const match=cities.find(c=>c.name===area);
-              if(match)city(match.id);
+              const area = p?.name.split(',').pop()?.trim();
+              const match = cities.find((c) => c.name === area);
+              if (match) city(match.id);
               if (p && CITIES.some((c) => c.name === p.name && c.lat === p.lat && c.lng === p.lng)) {
                 const service = cities.find((c) => c.name === p.name);
                 city(service?.id ?? '');
@@ -210,36 +231,69 @@ export function PublishScreen() {
               }
             }}
           />
-          {stops.map((p,i)=><View key={i} style={{gap:6}}>
-            <PlaceField label={'Stop '+(i+1)} value={p} onChange={next=>via(old=>old.map((s,j)=>j===i?next:s))}/>
-            <Button title="Remove stop" onPress={()=>via(old=>old.filter((_,j)=>i!==j))}/>
-          </View>)}
-          {stops.length<5&&<Button title="+ Add pickup or drop-off stop" onPress={()=>via(old=>[...old,null])}/>}
-          {!!stops.length&&<Text style={{color:t.sub}}>Add stops in travel order. The listed seat fare applies to each booking, including shorter journeys.</Text>}
+          {stops.map((p, i) => (
+            <View key={i} style={{ gap: 6 }}>
+              <PlaceField
+                label={'Stop ' + (i + 1)}
+                value={p}
+                onChange={(next) => via((old) => old.map((s, j) => (j === i ? next : s)))}
+              />
+              <Button title="Remove stop" onPress={() => via((old) => old.filter((_, j) => i !== j))} />
+            </View>
+          ))}
+          {cat !== 'OFFICE_COMMUTE' && stops.length < 5 && (
+            <Button title="+ Add pickup or drop-off stop" onPress={() => via((old) => [...old, null])} />
+          )}
+          {!!stops.length && (
+            <Text style={{ color: t.sub }}>
+              Add stops in travel order. The listed seat fare applies to each booking, including shorter
+              journeys.
+            </Text>
+          )}
           <PlaceField label="Destination" value={target} onChange={drop} />
           <Text style={{ color: t.text, fontWeight: '700', fontSize: 18 }}>2. Driver and vehicle</Text>
-          {origin&&target&&!stops.includes(null)&&<RoutePreview points={[origin,...stops.filter((s):s is Place=>!!s),target]}/>}
-          {guest?<Button title="Sign in to publish" onPress={()=>promptLogin(true)}/>:<>
-          <PersonalInfo ready={ready} />
-          {trial?<Button title={vehicleId?'✓ Test sedan · 3 passenger seats':'Use sample car & documents'} onPress={async()=>{
-            try{const r=await api<{id:string}>('/dispatch/carpool',{method:'POST'});vehicle(r.id);cap(3)}
-            catch(e){Alert.alert('Test vehicle unavailable',(e as Error).message)}
-          }}/>:<Vehicles
-            cat={cat}
-            key={cat}
-            selected={vehicleId}
-            select={(id, max) => {
-              vehicle(id);
-              cap(max);
-              setSeats((n) => Math.min(n, max));
-            }}
-          />}</>}
+          {origin && target && !stops.includes(null) && (
+            <RoutePreview points={[origin, ...stops.filter((s): s is Place => !!s), target]} />
+          )}
+          {guest ? (
+            <Button title="Sign in to publish" onPress={() => promptLogin(true)} />
+          ) : (
+            <>
+              <PersonalInfo ready={ready} />
+              {trial && cat !== 'TAXI' ? (
+                <Button
+                  title={vehicleId ? '✓ Test sedan · 3 passenger seats' : 'Use sample car & documents'}
+                  onPress={async () => {
+                    try {
+                      const r = await api<{ id: string }>('/dispatch/carpool', { method: 'POST' });
+                      vehicle(r.id);
+                      cap(3);
+                    } catch (e) {
+                      Alert.alert('Test vehicle unavailable', (e as Error).message);
+                    }
+                  }}
+                />
+              ) : (
+                <Vehicles
+                  cat={cat}
+                  key={cat}
+                  selected={vehicleId}
+                  select={(id, max) => {
+                    vehicle(id);
+                    cap(max);
+                    setSeats((n) => Math.min(n, max));
+                  }}
+                />
+              )}
+            </>
+          )}
           <Text style={{ color: t.sub }}>
             Allow location while using MoveOn to publish. GPS only sets your pickup when you choose it.
           </Text>
         </>
       )}
       <Text style={{ color: t.text, fontWeight: '700', fontSize: 18 }}>3. Departure and fare</Text>
+      {cat === 'OFFICE_COMMUTE' && <Weekdays days={days} set={week} />}
       <DeparturePicker value={departure} onChange={depart} />
       <Text style={{ color: t.text }}>Price per seat (₹)</Text>
       <TextInput
@@ -316,7 +370,9 @@ export function PublishScreen() {
             {cityId && origin && target ? '✓' : '○'} Service area, pickup and destination
           </Text>
           <Text style={{ color: t.sub }}>{complete ? '✓' : '○'} Personal information</Text>
-          <Text style={{ color: t.sub }}>{vehicleId ? '✓' : '○'} {trial?'Test sedan':'Verified vehicle with photo'}</Text>
+          <Text style={{ color: t.sub }}>
+            {vehicleId ? '✓' : '○'} {trial && cat !== 'TAXI' ? 'Test sedan' : 'Verified vehicle with photo'}
+          </Text>
           <Text style={{ color: t.sub }}>
             {preview && departure.getTime() > Date.now() ? '✓' : '○'} Future departure and fare
           </Text>
@@ -325,28 +381,29 @@ export function PublishScreen() {
       <Pressable
         disabled={!API_CONFIGURED || busy}
         onPress={() => {
-          if(guest)return promptLogin(true);
+          if (guest) return promptLogin(true);
           if (!complete) return Alert.alert('Save your personal information first');
           if (!vehicleId) return Alert.alert('Choose your vehicle first');
-          if(stops.includes(null))return Alert.alert('Complete or remove empty stops');
+          if (stops.includes(null)) return Alert.alert('Complete or remove empty stops');
           if (!cityId || !origin || !target || (origin.lat === target.lat && origin.lng === target.lng))
             return Alert.alert('Select a service area and two different stops');
-          const itinerary = [origin, ...stops.filter((s):s is Place=>!!s), target];
-          if(new Set(itinerary.map(p=>p.lat+','+p.lng)).size!==itinerary.length)
+          const itinerary = [origin, ...stops.filter((s): s is Place => !!s), target];
+          if (new Set(itinerary.map((p) => p.lat + ',' + p.lng)).size !== itinerary.length)
             return Alert.alert('Each stop must be different. Check your route before publishing.');
           if (departure.getTime() <= Date.now() || departure.getTime() > Date.now() + 90 * 86400000)
             return Alert.alert('Choose a future departure within 90 days.');
           if (!preview) return Alert.alert('Enter a valid fare with up to two decimal places.');
           Alert.alert(
-            'Publish journey?',
-            itinerary.map(p=>p.name).join(' → ') +
+            cat === 'OFFICE_COMMUTE' ? 'Publish ' + days.length * 2 + ' office trips?' : 'Publish journey?',
+            itinerary.map((p) => p.name).join(' → ') +
               '\n' +
               formatDeparture(departure.toISOString()) +
               ' IST\n' +
               seats +
               ' seat(s) · ₹' +
               amount +
-              ' each',
+              ' each' +
+              (cat === 'OFFICE_COMMUTE' ? ' per trip. Selected weekdays for 14 days from this date.' : ''),
             [{ text: 'Cancel' }, { text: 'Publish', onPress: publish }],
           );
         }}

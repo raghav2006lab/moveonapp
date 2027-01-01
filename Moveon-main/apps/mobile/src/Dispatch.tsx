@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
-import {compareRides} from './rideChoices';
+import { compareRides } from './rideChoices';
 import {
   Text,
   View,
@@ -18,7 +18,7 @@ import * as Location from 'expo-location';
 import { api } from './api/client';
 import { useAuth } from './auth/AuthContext';
 import { Choice, Button } from './components/Controls';
-import { PlaceField } from './components/SearchCard';
+import { StopRow } from './components/JourneySearch';
 import { DeparturePicker } from './components/DeparturePicker';
 import { RoutePreview } from './components/RoutePreview';
 import { LiveDriverMap } from './LiveDriverMap';
@@ -94,7 +94,7 @@ export function Dispatch({
   const [tab, change] = useState(0),
     [kind, choose] = useState(parcelMode ? 'local' : 'ride'),
     [vehicle, pick] = useState(parcelMode ? 'Bike' : '');
-  const [searched,show]=useState(false);
+  const [searched, show] = useState(false);
   const [from, origin] = useState<Place | null>(null),
     [to, dest] = useState<Place | null>(null),
     [parcel, describe] = useState(''),
@@ -104,7 +104,7 @@ export function Dispatch({
   const [at, schedule] = useState(() => new Date(Date.now() + 3600000)),
     [qr, display] = useState<{ id: string; uri: string }>(),
     [history, expand] = useState(false);
-  const options=searched && from && to ? compareRides(from,to):[];
+  const options = searched && from && to ? compareRides(from, to) : [];
   const trip = data?.trip,
     online = data?.online;
   const seq = useRef(0),
@@ -115,6 +115,14 @@ export function Dispatch({
     running = useRef(false);
   const [message, typeMessage] = useState('');
   const [note, tell] = useState('');
+  const recentPlaces = Array.from(
+    new Map(
+      (data?.history || [])
+        .flatMap((x) => [x.from, x.to])
+        .filter(Boolean)
+        .map((p) => [p.lat + ',' + p.lng, p]),
+    ).values(),
+  ).slice(0, 6);
   const signed = status === 'signedIn';
   const button = (title: string, run: () => void, disabled = false) => (
     <Button title={title} disabled={disabled || busy} onPress={run} />
@@ -198,7 +206,10 @@ export function Dispatch({
       if (!live.current) return;
       const s = await post<Snapshot>({ role, action, id: trip?.id, ...fields, position });
       apply(s);
-      if(action==='request'&&!parcelMode){pick('');show(false)}
+      if (action === 'request' && !parcelMode) {
+        pick('');
+        show(false);
+      }
       if (action === 'message') typeMessage('');
       else code('');
     } catch (e) {
@@ -562,33 +573,97 @@ export function Dispatch({
                 : 'Choose pickup and drop points in different cities.'}
             </Text>
           )}
-          <PlaceField
+          <StopRow
+            recent={recentPlaces}
             label={kind === 'intercity' ? 'Pickup city or address' : 'Pickup'}
             value={from}
-            onChange={p=>{origin(p);if(!parcelMode){pick('');show(false)}}}
+            set={(p) => {
+              origin(p);
+              if (!parcelMode) {
+                pick('');
+                show(false);
+              }
+            }}
           />
-          <PlaceField
+          <StopRow
+            recent={recentPlaces}
             label={kind === 'intercity' ? 'Destination city or address' : 'Drop-off'}
             value={to}
-            onChange={p=>{dest(p);if(!parcelMode){pick('');show(false)}}}
+            set={(p) => {
+              dest(p);
+              if (!parcelMode) {
+                pick('');
+                show(false);
+              }
+            }}
           />
+          {!parcelMode && (
+            <Pressable
+              accessibilityLabel="Swap pickup and drop-off"
+              onPress={() => {
+                origin(to);
+                dest(from);
+                if (!parcelMode) {
+                  pick('');
+                  show(false);
+                } else if (kind === 'intercity') {
+                  setPickupCity(dropCity);
+                  setDropCity(pickupCity);
+                }
+              }}
+              style={{
+                position: 'absolute',
+                right: 12,
+                top: 109,
+                padding: 13,
+                borderRadius: 24,
+                backgroundColor: t.soft,
+              }}
+            >
+              <Feather name="repeat" color={t.primary} size={19} />
+            </Pressable>
+          )}
           {from && to && <RoutePreview points={[from, to]} />}
-          {!parcelMode && !searched && button('Search',()=>show(true),!from||!to)}
-          {!parcelMode && searched && <>
-            <Text style={hint}>{options.length?'Estimated time to drop-off including pickup. Test fares only.':'Choose stops between 100 m and 3,000 km apart.'}</Text>
-            {options.map(o=><Pressable key={o.vehicle} accessibilityRole="radio"
-              accessibilityState={{checked:vehicle===o.vehicle}} onPress={()=>pick(o.vehicle)}
-              style={{...row,padding:16,borderWidth:2,borderRadius:16,borderColor:vehicle===o.vehicle?t.primary:t.border}}>
-              <View style={{flex:1}}><Text style={{...body,fontWeight:'700'}}>{o.vehicle} · {o.seats} {o.seats===1?'seat':'seats'}</Text>
-              <Text style={hint}>Arrive in about {o.minutes} min</Text></View>
-              <Text style={{...title,color:t.primary}}>₹{o.fare}</Text>
-            </Pressable>)}
-          </>}
-          {parcelMode && <View style={row}>
-            {vehicles[kind].map((v) => (
-              <Choice key={v} text={v} on={vehicle === v} press={() => pick(v)} />
-            ))}
-          </View>}
+          {!parcelMode && !searched && button('Search', () => show(true), !from || !to)}
+          {!parcelMode && searched && (
+            <>
+              <Text style={hint}>
+                {options.length
+                  ? 'Estimated time to drop-off including pickup. Test fares only.'
+                  : 'Choose stops between 100 m and 3,000 km apart.'}
+              </Text>
+              {options.map((o) => (
+                <Pressable
+                  key={o.vehicle}
+                  accessibilityRole="radio"
+                  accessibilityState={{ checked: vehicle === o.vehicle }}
+                  onPress={() => pick(o.vehicle)}
+                  style={{
+                    ...row,
+                    padding: 16,
+                    borderWidth: 2,
+                    borderRadius: 16,
+                    borderColor: vehicle === o.vehicle ? t.primary : t.border,
+                  }}
+                >
+                  <View style={{ flex: 1 }}>
+                    <Text style={{ ...body, fontWeight: '700' }}>
+                      {o.vehicle} · {o.seats} {o.seats === 1 ? 'seat' : 'seats'}
+                    </Text>
+                    <Text style={hint}>Arrive in about {o.minutes} min</Text>
+                  </View>
+                  <Text style={{ ...title, color: t.primary }}>₹{o.fare}</Text>
+                </Pressable>
+              ))}
+            </>
+          )}
+          {parcelMode && (
+            <View style={row}>
+              {vehicles[kind].map((v) => (
+                <Choice key={v} text={v} on={vehicle === v} press={() => pick(v)} />
+              ))}
+            </View>
+          )}
           {parcelMode && (
             <TextInput
               style={input}
@@ -624,34 +699,38 @@ export function Dispatch({
           )}
           {kind === 'intercity' && <DeparturePicker value={at} onChange={schedule} />}
           <Text style={hint}>Test dispatch only. No actual delivery or payment.</Text>
-          {(parcelMode||options.length>0)&&button(
-            !vehicle?'Select option':!signed
-              ? 'Sign in to request'
-              : kind === 'ride'
-                ? 'Find a driver'
-                : kind === 'local'
-                  ? 'Find a courier'
-                  : 'Schedule courier',
-            () =>
-              void act('request', {
-                kind,
-                vehicle,
-                from,
-                to,
-                parcel,
-                pickupCity,
-                dropCity: kind === 'local' ? pickupCity : dropCity,
-                at: at.getTime(),
-              }),
-            !vehicle || signed &&
-              (!data ||
-                !from ||
-                !to ||
-                (parcelMode &&
-                  (parcel.trim().length < 2 ||
-                    pickupCity.trim().length < 2 ||
-                    (kind === 'intercity' && dropCity.trim().length < 2)))),
-          )}
+          {(parcelMode || options.length > 0) &&
+            button(
+              !vehicle
+                ? 'Select option'
+                : !signed
+                  ? 'Sign in to request'
+                  : kind === 'ride'
+                    ? 'Find a driver'
+                    : kind === 'local'
+                      ? 'Find a courier'
+                      : 'Schedule courier',
+              () =>
+                void act('request', {
+                  kind,
+                  vehicle,
+                  from,
+                  to,
+                  parcel,
+                  pickupCity,
+                  dropCity: kind === 'local' ? pickupCity : dropCity,
+                  at: at.getTime(),
+                }),
+              !vehicle ||
+                (signed &&
+                  (!data ||
+                    !from ||
+                    !to ||
+                    (parcelMode &&
+                      (parcel.trim().length < 2 ||
+                        pickupCity.trim().length < 2 ||
+                        (kind === 'intercity' && dropCity.trim().length < 2))))),
+            )}
         </View>
       )}
       {signed && list}

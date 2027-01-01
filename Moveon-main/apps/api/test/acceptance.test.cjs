@@ -216,7 +216,7 @@ test('MoveOn role acceptance over HTTP', async (t) => {
         "INSERT INTO bus_operators(owner_user_id,company_name,status) VALUES($1,'Test bus','VERIFIED') returning id",
         [accounts[role].userId],
       );
-      dto.seatLabels = ['A1'];
+      dto.seatLabels = ['A1'];dto.preferences={ac:true};
       await sql(
         "INSERT INTO fee_rules(category,operator_id,kind,basis_points) VALUES('BUS',$1,'OPERATOR_PERCENT',500)",
         [dto.operatorId],
@@ -239,14 +239,21 @@ test('MoveOn role acceptance over HTTP', async (t) => {
     }
     if(dto.vehicleId)await sql("INSERT INTO documents(user_id,vehicle_id,doc_type,storage_key) SELECT owner_id,id,'VEHICLE_PHOTO',id::text FROM vehicles WHERE id=$1",[dto.vehicleId]);
     await api(rider, 'listings', dto, 403);
-    if (category === 'BIKE_POOL' || category === 'CAR_POOL') {
+    if(category==='BIKE_POOL'){await api(role,'listings',dto,403);return}
+    if(category==='BUS'){await api(role,'listings',dto,403);await api(rider,'operator/listings',dto,403)}
+    if(category==='OFFICE_COMMUTE')dto.weekdays=[0,1,2,3,4,5,6];
+    if (category === 'CAR_POOL') {
       const wrong = await id(
         "INSERT INTO vehicles(owner_id,vehicle_type,registration_number,seats,status) VALUES($1,$2,$3,2,'VERIFIED') RETURNING id",
         [accounts[role].userId, category === 'BIKE_POOL' ? 'CAR' : 'BIKE', 'ALT' + category],
       );
       await api(role, 'listings', { ...dto, vehicleId: wrong }, 400);
     }
-    const { listingId } = await api(role, 'listings', dto);
+    const { listingId,listingIds } = await api(role, category==='BUS'?'operator/listings':'listings', dto);
+    if(category==='OFFICE_COMMUTE'){
+      assert.equal(listingIds.length,14);
+      listings.extra=listingIds.slice(1,3);
+    }
     listings[category] = listingId;
     assert.ok((await api(rider, search)).some((x) => x.listingId === listingId));
     assert.ok(!(await api(role, search)).some((x) => x.listingId === listingId));
@@ -268,6 +275,21 @@ test('MoveOn role acceptance over HTTP', async (t) => {
       { listingId: listings[category], seats: 1, seatLabels: ['A1'], idempotencyKey: key },
       status,
     );
+  await t.test('office weekdays, taxi separation and bus filters use real inventory',async()=>{
+    const office=await api(rider,search+'&category=OFFICE_COMMUTE&weekdays=1,3,5');
+    assert.equal(office.length,6);
+    assert.equal(office[0].departures.length,14);
+    assert.ok(office.every(x=>[1,3,5].includes(new Date(Date.parse(x.departsAt)+19800000).getUTCDay())));
+    assert.equal((await api(rider,search+'&category=TAXI'))[0].listingId,listings.TAXI);
+    assert.equal((await api(rider,search+'&category=CAR_POOL'))[0].listingId,listings.CAR_POOL);
+    const bus=search+'&category=BUS&ac=true';
+    assert.equal((await api(rider,bus)).length,1);
+    assert.equal((await api(rider,bus+'&maxPrice=1')).length,0);
+    await sql("WITH lay AS (INSERT INTO bus_layouts(operator_id,name,cells) SELECT operator_id,'Lower',$2::jsonb FROM listings WHERE id=$1 RETURNING id) UPDATE listings SET layout_id=(SELECT id FROM lay) WHERE id=$1",[listings.BUS,JSON.stringify([{label:'A1',row:1,col:1,kind:'SEAT',deck:1}])]);
+    assert.equal((await api(rider,bus+'&kind=SEAT')).length,1);
+    assert.equal((await api(rider,bus+'&kind=SLEEPER')).length,0);
+    await api(rider,bus+'&kind=wrong',null,400);
+  });
   await t.test('bus seat reservation, manifest privacy and duplicate seat', async () => {
     const results=await Promise.allSettled([book(rider,'BUS'),book(other,'BUS')]);
     assert.equal(results.filter(r=>r.status==='fulfilled').length,1);
@@ -278,7 +300,15 @@ test('MoveOn role acceptance over HTTP', async (t) => {
     await api(rider, manifest, null, 403);
   });
   await t.test('office commuter reserves a seat and can cancel it',async()=>{
-    const {bookingId}=await book(rider,'OFFICE_COMMUTE');
+    const dto={listingId:listings.OFFICE_COMMUTE,seats:1,extraDates:listings.extra,idempotencyKey:randomUUID()};
+    await api(rider,'checkout/bookings',{...dto,extraDates:[listings.CAR_POOL]},400);
+    const taken=await api(other,'checkout/bookings',{listingId:listings.extra[1],seats:1,idempotencyKey:randomUUID()});
+    await api(rider,'checkout/bookings',dto,409);
+    assert.equal((await sql("SELECT count(*)::int n FROM bookings WHERE listing_id=$1",[dto.listingId])).rows[0].n,0);
+    await api(other,'bookings/'+taken.bookingId+'/cancel',{});
+    const {bookingId,bookingIds}=await api(rider,'checkout/bookings',dto);
+    assert.equal(bookingIds.length,3);
+    assert.deepEqual((await api(rider,'checkout/bookings',dto)).bookingIds,bookingIds);
     assert.ok(bookingId);
     await api(rider,'bookings/'+bookingId+'/cancel',{});
   });

@@ -38,7 +38,7 @@
       "bundleIdentifier": "com.moveon.app"
     },
     "android": {
-      "versionCode": 2, "permissions": ["android.permission.RECORD_AUDIO"], "package": "com.moveon.app"
+      "versionCode": 3, "permissions": ["android.permission.RECORD_AUDIO"], "package": "com.moveon.app"
     }
   }
 }

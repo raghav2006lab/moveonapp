@@ -17,7 +17,9 @@ export interface BookingSummary {
 }
 
 export interface BookingDetail extends BookingSummary {
-  listingId: string; from: import("../places").Place; to: import("../places").Place;
+  listingId: string;
+  from: import('../places').Place;
+  to: import('../places').Place;
   fullVehicle: boolean;
   boarded: boolean;
   ownerName: string;
@@ -25,15 +27,38 @@ export interface BookingDetail extends BookingSummary {
   refund: { status: string; amountPaise: number } | null;
 }
 
-export interface NewBooking { bookingId: string; payable: number; replay: boolean }
+export interface NewBooking {
+  bookingId: string;
+  payable: number;
+  replay: boolean;
+}
 
-export interface SeatCell { label: string; deck: 1 | 2; row: number; col: number; kind: 'SEAT' | 'SLEEPER' }
-export interface SeatMap { layout: SeatCell[] | null; seats: { label: string; state: 'AVAILABLE' | 'BOOKED' | 'UNAVAILABLE' }[] }
+export interface SeatCell {
+  label: string;
+  deck: 1 | 2;
+  row: number;
+  col: number;
+  kind: 'SEAT' | 'SLEEPER';
+}
+export interface SeatMap {
+  layout: SeatCell[] | null;
+  seats: { label: string; state: 'AVAILABLE' | 'BOOKED' | 'UNAVAILABLE' }[];
+}
 
 /** The price is never sent: the server works it out from the listing. */
-export const createBooking = (b: { boarding?:string; alighting?:string; listingId: string; seats: number; fullVehicle?: boolean; seatLabels?: string[]; applyCashback?: boolean; idempotencyKey: string }) =>
-  api<NewBooking>('/checkout/bookings', { method: 'POST', body: b });
-export const cancelBooking = (id: string) => api<{ cancelled: boolean; refundId: string | null }>(`/bookings/${id}/cancel`, { method: 'POST' });
+export const createBooking = (b: {
+  extraDates?: string[];
+  boarding?: string;
+  alighting?: string;
+  listingId: string;
+  seats: number;
+  fullVehicle?: boolean;
+  seatLabels?: string[];
+  applyCashback?: boolean;
+  idempotencyKey: string;
+}) => api<NewBooking>('/checkout/bookings', { method: 'POST', body: b });
+export const cancelBooking = (id: string) =>
+  api<{ cancelled: boolean; refundId: string | null }>(`/bookings/${id}/cancel`, { method: 'POST' });
 export const myBookings = () => api<BookingSummary[]>('/my/bookings');
 export const bookingDetail = (id: string) => api<BookingDetail>(`/my/bookings/${id}`);
 export const busSeats = (listingId: string) => api<SeatMap>(`/bus/listings/${listingId}/seats`);
