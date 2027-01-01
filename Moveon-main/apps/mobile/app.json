@@ -2,11 +2,11 @@
   "expo": {
     "name": "MoveOn",
     "slug": "moveon",
-    "version": "0.1.0",
+    "version": "0.2.0",
     "orientation": "portrait",
     "plugins": [
       "expo-notifications",
-      ["expo-image-picker", {"photosPermission":"Choose driver, licence and vehicle photos for private review.","cameraPermission":false}],
+      ["expo-image-picker", {"photosPermission":"Choose driver, licence and vehicle photos for private review.","cameraPermission":"Take a selfie for private driver verification."}],
       [
         "expo-location",
         {
@@ -38,7 +38,7 @@
       "bundleIdentifier": "com.moveon.app"
     },
     "android": {
-      "versionCode": 3, "permissions": ["android.permission.RECORD_AUDIO"], "package": "com.moveon.app"
+      "versionCode": 4, "permissions": ["android.permission.RECORD_AUDIO"], "package": "com.moveon.app"
     }
   }
 }

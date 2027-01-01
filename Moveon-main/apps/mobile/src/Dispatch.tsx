@@ -1,3 +1,5 @@
+import {Money} from './components/Money';
+import {Motor} from './DriverStyle';
 import React, { useState, useEffect, useRef } from 'react';
 import { compareRides } from './rideChoices';
 import {
@@ -38,6 +40,9 @@ type Trip = {
   at: number;
   eta: number;
   amount: number;
+  canCall?:boolean;
+  canRaise?:boolean;
+  bid?:{id:string;amount:number;until:number};
   parcel: string;
   phase: string;
   pin?: string;
@@ -45,7 +50,7 @@ type Trip = {
   driver?: Profile;
   ended?: number;
 };
-type Offer = Pick<Trip, 'id' | 'vehicle' | 'at' | 'kind' | 'amount'> & { km: number; distance: number };
+type Offer = Pick<Trip, 'id' | 'vehicle' | 'at' | 'kind' | 'amount'> & { km: number; distance: number; canBid?:boolean; pending?:boolean };
 type Snapshot = { online: boolean; position?: Point; trip: Trip | null; offers: Offer[]; history: Trip[] };
 const titles: Record<string, string> = {
   ride: 'Instant ride',
@@ -270,6 +275,7 @@ export function Dispatch({
       <Text style={hint}>
         {formatDeparture(new Date(x.ended || x.at).toISOString())} · {x.vehicle}
       </Text>
+      {!driver && x.phase==='completed' && x.kind==='ride' && <Money trip={x.id}/>}
       {x.phase === 'completed' && button('Test QR · ' + rupees(x.amount), () => void showQR(x.id))}
     </View>
   );
@@ -330,11 +336,22 @@ export function Dispatch({
             : 'Searching within 15 km. Unmatched requests expire 15 minutes after pickup time.'}
         </Text>
       )}
+      {!driver && trip.bid && <View style={{gap:8}}>
+        <Text style={title}>Driver offers {rupees(trip.bid.amount)}</Text>
+        <Text style={hint}>Accept to confirm this ride at the new fare. Offer valid for one minute.</Text>
+        {button('Accept '+rupees(trip.bid.amount),()=>void act('agree',{bidId:trip.bid?.id}))}
+        {button('Keep searching',()=>void act('reject',{bidId:trip.bid?.id}))}
+      </View>}
+      {!driver && !trip.bid && trip.canRaise && button('Increase fare to '+rupees(trip.amount+1000),()=>void act('raise',{current:trip.amount,amount:trip.amount+1000}))}
       {!driver && trip.driver && (
         <Text style={body}>
           {trip.driver.name} · {trip.driver.colour} {trip.driver.model} · {trip.driver.plate}
         </Text>
       )}
+      {trip.canCall && button(driver?'Call passenger privately':'Call driver privately',async()=>{
+        try{await post({role,action:'call',id:trip.id});Alert.alert('Answer the incoming call','MoveOn will connect you without sharing either phone number.');void refresh()}
+        catch(e){fail((e as Error).message)}
+      })}
       {!driver && trip.pin && (
         <>
           <Text selectable style={title}>
@@ -469,7 +486,9 @@ export function Dispatch({
                       {o.km} km to pickup · {o.distance} km trip
                     </Text>
                     <Text style={hint}>{formatDeparture(new Date(o.at).toISOString())}</Text>
-                    {button('Accept', () => void act('accept', { id: o.id }))}
+                    {button('Accept '+rupees(o.amount), () => void act('accept', { id: o.id,current:o.amount }))}
+                    {o.canBid && button('Offer '+rupees(o.amount+1000),()=>void act('bid',{id:o.id,current:o.amount,amount:o.amount+1000}))}
+                    {o.pending && <Text style={hint}>Waiting for passenger approval</Text>}
                     {button('Decline', () => void act('decline', { id: o.id }))}
                   </View>
                 ))}
@@ -478,9 +497,10 @@ export function Dispatch({
           ) : tab === 1 ? (
             <>
               <Text style={title}>Earnings preview</Text>
+              <Money/>
               <View style={card}>
                 <Text style={{ ...title, fontSize: 32 }}>{rupees(total)}</Text>
-                <Text style={hint}>30 days · {done.length} completed · No payouts</Text>
+                <Text style={hint}>{done.length} completed · Preview fares</Text>
                 {Object.keys(vehicles).map((k) => (
                   <Text key={k} style={body}>
                     {titles[k]} · {rupees(done.filter((x) => x.kind === k).reduce((n, x) => n + x.amount, 0))}
@@ -504,7 +524,7 @@ export function Dispatch({
                 <Text style={body}>
                   {profile.colour} {profile.model} · {profile.plate}
                 </Text>
-                <Text style={hint}>Documents simulated for testing. No commercial approval.</Text>
+                <Text style={hint}>Vehicle and documents approved for dispatch.</Text>
               </View>
               {button('Edit profile', () => edit?.(), !!trip || online)}
               {(trip || online) && <Text style={hint}>Finish your trip and go offline to edit.</Text>}
@@ -646,6 +666,7 @@ export function Dispatch({
                     borderColor: vehicle === o.vehicle ? t.primary : t.border,
                   }}
                 >
+                  <Motor index={['Bike','Cab','Auto'].indexOf(o.vehicle)}/>
                   <View style={{ flex: 1 }}>
                     <Text style={{ ...body, fontWeight: '700' }}>
                       {o.vehicle} · {o.seats} {o.seats === 1 ? 'seat' : 'seats'}
@@ -658,9 +679,15 @@ export function Dispatch({
             </>
           )}
           {parcelMode && (
-            <View style={row}>
+            <View style={{gap:8}}>
               {vehicles[kind].map((v) => (
-                <Choice key={v} text={v} on={vehicle === v} press={() => pick(v)} />
+                <Pressable key={v} accessibilityRole="radio" accessibilityState={{checked:vehicle===v}} onPress={()=>pick(v)}
+                  style={{...row,borderWidth:2,borderColor:vehicle===v?t.primary:t.border,padding:10,borderRadius:16}}>
+                  <Feather name={v==='Mini-truck'?'truck':'package'} size={28} color={t.primary}/>
+                  <View style={{flex:1}}><Text style={body}>{v}</Text>
+                    <Text style={hint}>{v==='Bike'?'Documents and small packages':v==='Auto'?'Medium parcels':v==='Cab'?'Intercity luggage':'Large boxes and bulky items'}</Text></View>
+                  <Feather name={vehicle===v?'check-circle':'circle'} size={21} color={t.primary}/>
+                </Pressable>
               ))}
             </View>
           )}

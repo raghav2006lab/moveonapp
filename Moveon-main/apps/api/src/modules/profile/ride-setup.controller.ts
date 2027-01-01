@@ -48,6 +48,7 @@ export class RideSetupController {
       CAR: ['Sedan', 'Hatchback', 'Other'],
       SUV: ['SUV'],
       VAN: ['Van'],
+      MINI_TRUCK:['Mini-truck'],
       AUTO: ['Auto'],
       BIKE: ['Bike'],
       MINIBUS: ['Minibus'],
@@ -59,7 +60,13 @@ export class RideSetupController {
     if (!car.rowCount || !types[car.rows[0].vehicle_type]?.includes(b.style))
       throw new BadRequestException('Choose a matching vehicle type');
     await this.pool.query(
-      'UPDATE vehicles SET make=$3,model=$4,colour=$5,body_style=$6 WHERE id=$1 AND owner_id=$2',
+      `WITH changed AS (UPDATE vehicles SET make=$3,model=$4,colour=$5,body_style=$6,
+         status=CASE WHEN status='VERIFIED' AND (make,model,colour,body_style) IS DISTINCT FROM ($3,$4,$5,$6)
+           THEN 'PENDING'::verification_status ELSE status END WHERE id=$1 AND owner_id=$2 RETURNING id,status)
+         UPDATE documents SET status='PENDING',reviewed_at=NULL,reviewed_by=NULL
+         WHERE id=(SELECT d.id FROM documents d JOIN changed ON changed.id=d.vehicle_id
+             WHERE changed.status='PENDING' AND d.doc_type='RC' ORDER BY d.created_at DESC LIMIT 1)
+           AND status='VERIFIED'`,
       [b.vehicleId, u.sub, b.make.trim(), b.model.trim(), b.colour.trim(), b.style],
     );
     return { saved: true };

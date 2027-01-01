@@ -5,7 +5,7 @@ import { useAuth } from './auth/AuthContext';
 import { api } from './api/client';
 import { useTheme } from './theme';
 import { LoginScreen } from './screens/LoginScreen';
-import { DriverHome } from './DriverHome';
+import { VerifiedDriver } from './VerifiedDriver';
 import { DriverOnboarding } from './DriverOnboarding';
 import { Dispatch } from './Dispatch';
 import { Button } from './components/Controls';
@@ -30,7 +30,7 @@ export function DriverGate() {
   const t = useTheme();
   if (status === 'signedIn' && mode === 'applications') return <DriverOnboarding />;
   if (status === 'signedIn' && mode === 'ride-preview')
-    return <DriverHome>{(profile, edit) => <Dispatch profile={profile} edit={edit} />}</DriverHome>;
+    return <VerifiedDriver />;
   if (configured && status === 'signedOut') return <LoginScreen />;
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: t.bg }}>

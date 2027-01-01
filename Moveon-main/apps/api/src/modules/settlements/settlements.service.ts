@@ -81,7 +81,7 @@ export class SettlementsService {
       const q = await c.query(
         `SELECT s.id,s.booking_id,s.payee_user_id,s.operator_id,s.net
          FROM settlements s JOIN bookings b ON b.id=s.booking_id
-         WHERE s.id=ANY($1) AND s.status='AVAILABLE' AND NOT ${HELD}
+         WHERE s.id=ANY($1) AND s.withdrawal_id IS NULL AND s.status='AVAILABLE' AND NOT ${HELD}
            AND b.booking_status='COMPLETED' AND b.payment_status='SUCCESS'
          ORDER BY s.id FOR UPDATE OF s,b`, [settlementIds]);
       if (q.rowCount !== settlementIds.length) throw new BadRequestException('Settlements must be available and free of disputes or finance holds');

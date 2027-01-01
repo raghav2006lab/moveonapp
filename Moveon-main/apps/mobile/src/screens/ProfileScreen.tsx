@@ -1,3 +1,4 @@
+import {Money} from '../components/Money';
 import {readVoice,saveVoice} from '../voicePreference';
 import {Switch} from 'react-native';
 import {Contacts} from '../components/Updates';
@@ -105,10 +106,10 @@ export function ProfileScreen() {
         <Switch accessibilityLabel="Voice input" value={!!voice} disabled={saving||voice===undefined} onValueChange={toggleVoice}/>
       </View>
       {configured && group('Personal details','user',<PersonalInfo ready={()=>{}}/>)}
+      {configured && group('Wallet & withdrawals','credit-card',<Money/>)}
       {configured && group('Emergency contacts','phone',<Contacts/>)}
       {configured && group('Vehicles & documents','truck',<View style={{gap:10}}>
         <Text style={{color:t.sub}}>Choose your vehicle category. Add the registration first, then complete the details, photos and licence.</Text>
-        {preview && <Text style={{color:t.sub}}>Test mode · Use sample photos only. The test driver has a simulated licence.</Text>}
         <View style={{flexDirection:'row',flexWrap:'wrap',gap:6}}>
           {Object.entries({CAR_POOL:'Private car',TAXI:'Taxi / Auto',BIKE_POOL:'Bike'}).map(([key,text])=>
             <Choice key={key} text={text} on={vehicleKind===key} press={()=>choose(key)}/>)}

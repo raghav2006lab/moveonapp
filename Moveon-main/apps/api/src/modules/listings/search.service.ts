@@ -1,3 +1,4 @@
+import {S3Storage} from '../verification/s3.provider';
 import { sandbox, sandboxQR } from '../../sandbox';
 import { normalizePhone } from '../auth/auth.service';
 import { UnauthorizedException, BadRequestException, Inject, Injectable } from '@nestjs/common';
@@ -251,6 +252,10 @@ export class SearchService {
       WITH base AS (
         SELECT l.id,l.layout_id,l.commute_series, l.category, segment.origin_name,segment.dest_name,segment.boarding,segment.alighting, l.departs_at, l.total_seats, l.price_per_seat,
                l.allows_full_vehicle, l.is_demo, l.preferences,
+               CASE WHEN l.category='BUS' THEN bo.company_name ELSE concat_ws(' ',v.colour,v.make,v.model) END AS transport,
+               (SELECT CASE WHEN d.status='VERIFIED' THEN d.storage_key END FROM documents d
+                 WHERE d.user_id=l.publisher_id AND d.vehicle_id=l.vehicle_id AND d.doc_type='VEHICLE_PHOTO'
+                 ORDER BY d.created_at DESC,d.id DESC LIMIT 1) AS picture,
                segment.pickup AS pickup_km,
                segment.drop_distance AS drop_km,
                COALESCE(l.publisher_id, bo.owner_user_id) AS owner_id,
@@ -261,6 +266,7 @@ export class SearchService {
                END AS available_seats,
                l.city_id
           FROM listings l LEFT JOIN bus_operators bo ON bo.id = l.operator_id
+          LEFT JOIN vehicles v ON v.id=l.vehicle_id AND v.owner_id=l.publisher_id
           CROSS JOIN LATERAL (
             WITH points AS (
              SELECT null::uuid AS id,0 AS seq,l.origin_name AS name,l.origin_lat AS lat,l.origin_lng AS lng,true AS board,false AS alight
@@ -294,7 +300,7 @@ export class SearchService {
            AND NOT EXISTS (SELECT 1 FROM user_blocks ub WHERE (ub.blocker_id=$5 AND ub.blocked_id=b.owner_id) OR (ub.blocker_id=b.owner_id AND ub.blocked_id=$5))
            AND (b.city_id IS NULL OR EXISTS (SELECT 1 FROM city_categories cc WHERE cc.city_id=b.city_id AND cc.category=b.category AND cc.enabled))
       )
-      SELECT id, boarding,alighting,category, preferences->>'ac' AS ac,
+      SELECT id, boarding,alighting,category, transport,picture,preferences->>'ac' AS ac,
         CASE WHEN commute_series IS NOT NULL THEN (
           SELECT json_agg(json_build_object('id',f.id,'at',f.departs_at) ORDER BY f.departs_at)
           FROM listings f WHERE f.commute_series=enriched.commute_series AND f.departs_at>now() AND f.trip_status='SCHEDULED'
@@ -306,7 +312,11 @@ export class SearchService {
        ORDER BY ${SORT_SQL[sort]}
        LIMIT $${lIdx}`;
     const { rows } = await this.pool.query(sql, args);
-    return rows.map((r) => ({
+    const bucket=userId && process.env.S3_BUCKET ? new S3Storage():null;
+    return Promise.all(rows.map(async (r) => ({
+      transport:r.transport||undefined,
+      vehiclePhoto:bucket && /^docs\/[0-9a-f-]+\/VEHICLE_PHOTO-[a-f0-9-]+$/.test(r.picture)
+        ? await bucket.presignDownload(r.picture).catch(()=>undefined) : undefined,
       listingId: r.id,
       ac: r.ac === 'true',
       departures: r.departures,
@@ -325,7 +335,7 @@ export class SearchService {
       pickupDistanceKm: userId && route ? r.pickup_km : null,
       dropDistanceKm: userId && route ? r.drop_km : null,
       isDemo: r.is_demo,
-    }));
+    })));
   }
 }
 

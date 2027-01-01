@@ -1,3 +1,4 @@
+import {Image as VehicleImage} from 'react-native';
 import { Preview } from '../theme';
 import { useAuth } from '../auth/AuthContext';
 import { PersonalInfo } from '../components/RideSetup';
@@ -146,6 +147,8 @@ export function RideDetailScreen({
       style={{ backgroundColor: t.bg }}
       contentContainerStyle={{ padding: 16, gap: 16, paddingBottom: 40 }}
     >
+      {!!ride.vehiclePhoto && <VehicleImage source={{uri:ride.vehiclePhoto}} style={{height:210,width:'100%',borderRadius:16}} resizeMode="contain"/>}
+      {!!ride.transport && <Text style={{color:t.text,fontSize:19,fontWeight:'700'}}>{ride.transport}</Text>}
       {!guest && <RouteActions ride={ride} seats={count || route.params.seats} />}
       {!!(ride.boarding || ride.alighting) && (
         <Text style={{ color: t.primary }}>

@@ -26,7 +26,7 @@ import { formatDeparture, dateIST, rupees } from '../format';
 import { API_CONFIGURED } from '../config';
 import { searchRides, type Ride } from '../api/listings';
 import { RideCard } from '../components/RideCard';
-import { demoRides } from '../data/demo';
+
 import { fields, questions, interpret, missing, selection, slots, type Draft, type Trip } from '../assistant/trip';
 
 const names = {
@@ -91,7 +91,7 @@ export function AssistantScreen({ navigation }: NativeStackScreenProps<RootStack
             ? 'No matches. Tap a detail above to change your search.'
             : API_CONFIGURED
               ? 'Tap a ride or say “first ride” to review seats and payment.'
-              : 'Practice results only. No seats can be booked in demo mode.';
+              : 'Ride search is offline.';
   const locale = hindi ? 'hi-IN' : 'en-IN';
   const speak = useCallback(
     (line: string) => {
@@ -185,25 +185,8 @@ export function AssistantScreen({ navigation }: NativeStackScreenProps<RootStack
     const { from, to, date, category, seats, time } = trip;
     async function load() {
       try {
-        const rides: Ride[] = API_CONFIGURED
-          ? await searchRides(queryFor(trip))
-          : demoRides
-              .filter((r) => r.from === from.name && r.to === to.name && date === dateIST(1))
-              .map((r) => ({
-                listingId: r.id,
-                origin: r.from,
-                destination: r.to,
-                departsAt: date + 'T' + r.time + ':00+05:30',
-                category: r.category,
-                availableSeats: r.seats,
-                pricePerSeat: r.price * 100,
-                rating: r.rating,
-                verified: r.verified,
-                allowsFullVehicle: false,
-                isDemo: true,
-                pickupDistanceKm: 0,
-                dropDistanceKm: 0,
-              }));
+        if(!API_CONFIGURED)throw Error('Search is offline');
+        const rides=await searchRides(queryFor(trip));
         if (current) setResults(shortlist(trip, rides, API_CONFIGURED));
       } catch {
         if (current) setError(true);
@@ -337,7 +320,7 @@ export function AssistantScreen({ navigation }: NativeStackScreenProps<RootStack
         </View>
         {!API_CONFIGURED && (
           <Text style={{ color: t.sub }}>
-            Demo · Try Hisar to Chandigarh tomorrow morning by taxi. No real bookings.
+            Connect to MoveOn to search live listings.
           </Text>
         )}
         {!!last && (

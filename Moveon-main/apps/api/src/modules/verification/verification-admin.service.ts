@@ -14,8 +14,8 @@ export class VerificationAdminService {
 
   async queue() {
     const { rows } = await this.pool.query(
-      `SELECT d.id, d.doc_type, d.user_id, d.vehicle_id, v.registration_number, to_char(d.expires_on,'YYYY-MM-DD') AS expires_on, d.storage_key, d.created_at
-         FROM documents d LEFT JOIN vehicles v ON v.id=d.vehicle_id WHERE d.status='PENDING' ORDER BY d.created_at ASC LIMIT 100`);
+      `SELECT d.id, d.doc_type, d.user_id, d.vehicle_id, u.full_name, v.registration_number,v.make,v.model,v.colour,v.body_style, to_char(d.expires_on,'YYYY-MM-DD') AS expires_on, d.storage_key, d.created_at
+         FROM documents d JOIN users u ON u.id=d.user_id LEFT JOIN vehicles v ON v.id=d.vehicle_id WHERE d.status='PENDING' ORDER BY d.created_at ASC LIMIT 100`);
     return Promise.all(rows.map(async (r) => ({ ...r, storage_key: undefined, viewUrl: await this.storage.presignDownload(r.storage_key) })));
   }
 

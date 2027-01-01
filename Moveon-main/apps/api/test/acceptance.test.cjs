@@ -1,3 +1,4 @@
+process.env.AWS_EC2_METADATA_DISABLED='true';
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { randomUUID } = require('node:crypto');
@@ -10,7 +11,7 @@ const load = (p) => require('../dist/apps/api/src/' + p);
 async function setup(t, preview = false, extra = "") {
   const original = process.env;
   process.env = {
-    NODE_ENV: 'test',
+    NODE_ENV: 'test', AWS_EC2_METADATA_DISABLED:'true',
     JWT_SECRET: randomUUID(),
     TRIP_OTP_SECRET: randomUUID(),
     OUTBOX_WORKER: 'off',
@@ -235,9 +236,10 @@ test('MoveOn role acceptance over HTTP', async (t) => {
     }
     if(dto.vehicleId){
       await api(role,'profile/vehicles/details',{vehicleId:dto.vehicleId,make:'Test',model:'One',colour:'Blue',style:category==='BIKE_POOL'?'Bike':'Sedan'});
-      await sql("INSERT INTO documents(user_id,doc_type,storage_key,status,expires_on) VALUES ($1,'LICENCE',$2,'VERIFIED',CURRENT_DATE+30),($1,'DRIVER_PHOTO',$3,'PENDING',null)",[accounts[role].userId,randomUUID(),randomUUID()]);
+      await sql("UPDATE vehicles SET status='VERIFIED' WHERE id=$1",[dto.vehicleId]);
+      await sql("INSERT INTO documents(user_id,doc_type,storage_key,status,expires_on) VALUES ($1,'LICENCE',$2,'VERIFIED',CURRENT_DATE+30),($1,'DRIVER_PHOTO',$3,'VERIFIED',null)",[accounts[role].userId,randomUUID(),randomUUID()]);
     }
-    if(dto.vehicleId)await sql("INSERT INTO documents(user_id,vehicle_id,doc_type,storage_key) SELECT owner_id,id,'VEHICLE_PHOTO',id::text FROM vehicles WHERE id=$1",[dto.vehicleId]);
+    if(dto.vehicleId)await sql("INSERT INTO documents(user_id,vehicle_id,doc_type,storage_key,status) SELECT owner_id,id,'VEHICLE_PHOTO',id::text,'VERIFIED' FROM vehicles WHERE id=$1",[dto.vehicleId]);
     await api(rider, 'listings', dto, 403);
     if(category==='BIKE_POOL'){await api(role,'listings',dto,403);return}
     if(category==='BUS'){await api(role,'listings',dto,403);await api(rider,'operator/listings',dto,403)}
@@ -327,6 +329,7 @@ test('MoveOn role acceptance over HTTP', async (t) => {
     await api(other, 'my/bookings/' + b, null, 404);
     const { conversationId } = await api(rider, 'chats/bookings/' + b, {});
     const messages = 'chats/' + conversationId + '/messages';
+    await api(rider,messages,{text:'98',clientId:randomUUID()},400);
     await api(rider, messages, { text: 'Where should I wait?', clientId: randomUUID() });
     const inbox = async role => (await api(role, 'chats')).find(c => c.bookingId === b);
     assert.equal((await inbox(owner)).unread, 1);
@@ -438,6 +441,7 @@ test('restricted two-phone preview from login to reservation', async (t) => {
   await api('driver','listings',dto,403);
   process.env.S3_BUCKET='test-bucket';
   const storage=load('modules/verification/s3.provider').S3Storage.prototype;
+  t.mock.method(storage,'presignDownload',async ()=> 'https://example.invalid/approved-car');
   t.mock.method(storage,'presignUpload',async ({key})=>({fields:{key},uploadUrl:'https://example.invalid'}));
   const check=t.mock.method(storage,'check',async ()=>{});
   const photo='profile/vehicles/photo';
@@ -458,6 +462,9 @@ test('restricted two-phone preview from login to reservation', async (t) => {
   const portrait=await api('driver',photo,{vehicleId,kind});
   await api('driver',photo,{vehicleId,kind,key:portrait.key});
   process.env.MAPBOX_TOKEN='test-token';
+  await api('driver','listings',dto,403);
+  await sql("UPDATE vehicles SET status='VERIFIED' WHERE id=$1",[vehicleId]);
+  await sql("UPDATE documents SET status='VERIFIED' WHERE user_id=$1 AND doc_type IN ('DRIVER_PHOTO','VEHICLE_PHOTO')",[accounts.driver.userId]);
   const localFetch=target=>new Promise((resolve,reject)=>require('node:http').get(target,res=>{let body='';res.on('data',c=>body+=c);res.on('end',()=>resolve({status:res.statusCode,text:()=>body}));}).on('error',reject));
   assert.match(await (await localFetch(url+'/map/leaflet.js')).text(),/Leaflet/);
   assert.match(await (await localFetch(url+'/map/leaflet.css')).text(),/leaflet-container/);
@@ -666,7 +673,7 @@ test('preview driver setup survives sign-in and isolates the same phone passenge
 });
 
 test('open isolated preview: separate testers, parcels, matching, PIN, cancellation and non-payable QR',async t=>{
- const {api,accounts,codes,sql}=await setup(t,'open');
+ const {api,accounts,codes,sql,app}=await setup(t,'open');
  for(const [i,role] of ['one','two','pilot','other'].entries()){
   const phone='+91922123456'+i;
   await api(null,'auth/otp/request',{phone:phone.slice(3)});
@@ -683,7 +690,19 @@ test('open isolated preview: separate testers, parcels, matching, PIN, cancellat
  }
  const from={name:'Delhi',lat:28.61,lng:77.2},to={name:'Chandigarh',lat:30.73,lng:76.78};
  const call=(who,action,fields={},status=201)=>api(who,'dispatch',{action,role:['pilot','other'].includes(who)?'driver':'passenger',...fields},status);
- const save=(who,vehicle)=>api(who,'dispatch/profile',{name:'Sample',vehicle,plate:'DEMO-02',city:'Delhi',colour:'Silver',model:'Sample model',simulateDocuments:true});
+ const approved=async(who,type)=>{
+   const user=accounts[who].userId, plate='HR'+randomUUID().slice(0,8).toUpperCase();
+   const role=type==='BIKE'?'BIKE_PUBLISHER':type==='CAR'?'CARPOOL_PUBLISHER':'TAXI_DRIVER';
+   await sql("INSERT INTO user_roles(user_id,role,status) VALUES($1,$2,'VERIFIED') ON CONFLICT(user_id,role) DO UPDATE SET status='VERIFIED'",[user,role]);
+   const {rows:[{id}]}=await sql("INSERT INTO vehicles(owner_id,registration_number,vehicle_type,seats,is_commercial,status,make,model,colour,body_style) VALUES($1,$2,$3,4,$4,'VERIFIED','Make','Model','Blue','Sedan') RETURNING id",[user,plate,type,role==='TAXI_DRIVER']);
+   for(const kind of ['ID','LICENCE','DRIVER_PHOTO','RC','VEHICLE_PHOTO','INSURANCE','PERMIT']){
+     await sql("INSERT INTO documents(user_id,vehicle_id,doc_type,storage_key,status,expires_on) VALUES($1,$2,$3,$4,'VERIFIED',CURRENT_DATE+30)",[user,['ID','LICENCE','DRIVER_PHOTO'].includes(kind)?null:id,kind,randomUUID()]);
+   }
+   return {id,plate};
+ };
+ const save=async(who,vehicle)=>api(who,'dispatch/profile',{city:'Delhi',plate:(await approved(who,vehicle==='Bike'?'BIKE':'MINI_TRUCK')).plate});
+ await api('pilot','dispatch/profile',{plate:'DEMO-02',simulateDocuments:true},400);
+ await api('two','dispatch/carpool',{},404);
  await call('pilot','location',{position:from},400);
  for(const d of ['pilot','other']){await save(d,'Bike');await call(d,'location',{position:from})}
  const request={kind:'ride',vehicle:'Bike',from,to};
@@ -695,11 +714,28 @@ test('open isolated preview: separate testers, parcels, matching, PIN, cancellat
  assert.equal((await call('pilot','status')).offers.length,2);
  await call('two','cancel',{id},400);
  await call('two','cancel',{id:r.trip.id});
- assert.equal((await call('pilot','accept',{id})).trip.pin,undefined);
+ const current=(await call('one','status')).trip.amount;
+ await call('pilot','bid',{id,current,amount:current+1000});
+ const bid=(await call('one','status')).trip.bid;
+ assert.equal(bid.driver,undefined);
+ await call('two','agree',{id,bidId:bid.id},400);
+ await call('one','agree',{id,bidId:'stale'},400);
+ assert.equal((await call('one','agree',{id,bidId:bid.id})).trip.amount,current+1000);
+ assert.equal((await call('pilot','status')).trip.pin,undefined);
  await call('other','accept',{id},400);
  const {trip}=await call('one','status');
  assert.match(trip.pin,/^\d{4}$/);
  assert.equal(trip.position.lat,from.lat);
+ await call('one','call',{id},403);
+ const relay=load('common/relay');
+ const supported=t.mock.method(relay,'relayEnabled',()=>true);
+ const connect=t.mock.method(relay,'bridge',async ()=>({requested:true}));
+ await call('two','call',{id},403);
+ assert.deepEqual(await call('one','call',{id}),{requested:true});
+ await call('pilot','call',{id},400);
+ assert.equal(connect.mock.callCount(),1);
+ supported.mock.restore();connect.mock.restore();
+ for(const text of ['9','१२','９９','nine','੩','5 6','wa.me/foo'])await call('one','message',{id,text},400);
  await call('one','message',{id,text:'At the main gate'});
  assert.equal((await call('pilot','status')).trip.messages[0].text,'At the main gate');
  await call('two','message',{id,text:'Unrelated'},400);
@@ -717,13 +753,13 @@ test('open isolated preview: separate testers, parcels, matching, PIN, cancellat
   await call('pilot','location',{position:from});
   const r=await call('one','request',{...local,kind,dropCity:kind==='local'?'Delhi':'Chandigarh',vehicle:'Mini-truck',to:kind==='local'?local.to:to,at:Date.now()+60000});
   const id=r.trip.id;
-  await call('pilot','accept',{id});
+  await call('pilot','accept',{id,current:r.trip.amount});
   const pin=(await call('one','status')).trip.pin;
   await call('pilot','start',{id,pin});
   await call('pilot','finish',{id});
  }
  assert.equal((await call('one','status')).history.length,3);
- const v=await api('two','dispatch/carpool',{});
+ const v=await approved('two','CAR');
  const options=await api('two','listings/options');
  const {listingId}=await api('two','listings',{category:'CAR_POOL',locationAllowed:true,cityId:options.cities[0].id,vehicleId:v.id,origin:from,dest:to,totalSeats:2,pricePerSeat:20000,departsAt:new Date(Date.now()+600000).toISOString()});
  assert.equal((await api('one','search?fromLat=28.61&fromLng=77.2&toLat=30.73&toLng=76.78'))[0].listingId,listingId);
@@ -738,4 +774,63 @@ test('open isolated preview: separate testers, parcels, matching, PIN, cancellat
  assert.match((await api('one','payments/'+bookingId+'/status',{})).qr,/^data:image/);
  await api('two','payments/'+bookingId+'/cash',{amount:40000},403);
  assert.equal((await sql("SELECT id FROM payments WHERE status='SUCCESS'")).rows.length,0);
+
+ assert.equal((await api('one','money')).enabled,false);
+ await api('one','money',{kind:'withdraw',amount:1000},403);
+ await api('one','dispatch',{action:'call',role:'passenger',id},403);
+ // Use only the disposable in-memory pool and a stub gateway. No credentials or real requests.
+ const money=app.get(load('modules/wallet/money.controller').MoneyController);
+ const gateway=load('modules/wallet/cashfree');
+ const client=who=>({sub:accounts[who].userId,iat:Math.floor(Date.now()/1000)});
+ t.mock.method(money,'live',async()=>true);
+ t.mock.method(gateway,'cashfree',async(r,create)=>({state:create?'pending':'confirmed'}));
+ const pay=(who,fields)=>money.request(client(who),fields);
+ const check=async who=>pay(who,{kind:'check',id:(await money.view(client(who))).open.id});
+ await assert.rejects(pay('two',{kind:'tip',trip:id,amount:2000}));
+ await pay('one',{kind:'tip',trip:id,amount:2000,recipient:accounts.two.userId});
+ await assert.rejects(pay('one',{kind:'tip',trip:id,amount:2000}));
+ await check('one');
+ assert.equal((await money.view(client('pilot'))).available,2000);
+ assert.equal((await money.view(client('two'))).available,0);
+ await assert.rejects(pay('one',{kind:'tip',trip:id,amount:2000}));
+ await assert.rejects(pay('pilot',{kind:'withdraw',amount:2000}));
+ await sql("INSERT INTO payout_beneficiaries(user_id,beneficiary_id,verified_at) VALUES($1,'local',now())",[accounts.pilot.userId]);
+ await assert.rejects(pay('pilot',{kind:'withdraw',amount:3000}));
+ await pay('pilot',{kind:'withdraw',amount:2000});
+ await assert.rejects(pay('pilot',{kind:'withdraw',amount:2000}));
+ await check('pilot');
+ assert.equal((await money.view(client('pilot'))).available,0);
+ await pay('one',{kind:'deposit',amount:2500});
+ const old=(await money.view(client('one'))).open.id;
+ await check('one');
+ await assert.rejects(pay('one',{kind:'check',id:old}));
+ assert.equal((await money.view(client('one'))).balance,2500);
+});
+test('Cashfree requires matching verified amounts and beneficiary',()=>{
+ const {validateResponse}=load('modules/wallet/cashfree');
+ const r={kind:'withdraw',amount:1000,id:'abc',beneficiary:'verified'};
+ const p={transfer_id:'moabc',transfer_currency:'INR',transfer_amount:10,status:'SUCCESS',beneficiary_details:{beneficiary_id:'verified'}};
+ assert.equal(validateResponse(r,p).state,'pending');
+ assert.throws(()=>validateResponse(r,{...p,transfer_amount:20}));
+ assert.throws(()=>validateResponse(r,{...p,beneficiary_details:{beneficiary_id:'wrong'}}));
+ assert.equal(validateResponse(r,{...p,transfer_utr:'ref'}).state,'confirmed');
+ const link={link_id:'moabc',link_currency:'INR',link_amount:10,link_amount_paid:1,link_status:'PAID'};
+ assert.equal(validateResponse({...r,kind:'deposit'},link).state,'pending');
+ assert.equal(validateResponse({...r,kind:'deposit'},{...link,link_amount_paid:10}).state,'confirmed');
+});
+test('instant fare increases reject stale prices and expired bids',()=>{
+ const {dispatch}=load('dispatch.controller');
+ const s={trips:[],locations:{},profiles:{d:{vehicle:'Cab'}}};
+ const from={name:'Start',lat:28,lng:77},to={name:'End',lat:28.1,lng:77};
+ const run=(who,now,action,extra={})=>dispatch(s,who,{role:who==='d'?'driver':'passenger',action,...extra},now);
+ const {id,amount}=run('p',100,'request',{from,to,kind:'ride',vehicle:'Cab'}).trip;
+ const more={id,current:amount,amount:amount+1000};
+ assert.throws(()=>run('p',500,'raise',more));
+ run('d',2000,'location',{position:from});
+ run('d',3000,'bid',more);
+ const bidId=run('p',4000,'status').trip.bid.id;
+ assert.throws(()=>run('p',64000,'agree',{id,bidId}));
+ run('p',65000,'raise',more);
+ assert.throws(()=>run('d',66000,'accept',{id,current:amount}));
+ assert.equal(run('d',67000,'accept',{id,current:more.amount}).trip.amount,more.amount);
 });

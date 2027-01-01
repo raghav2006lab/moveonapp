@@ -1,3 +1,4 @@
+import {MoneyController} from './modules/wallet/money.controller';
 import { Module } from '@nestjs/common';
 import { DbModule } from './db/db.module';
 import { AuthModule } from './modules/auth/auth.module';
@@ -35,6 +36,6 @@ import { HealthController } from './health.controller';
     SettlementsModule, BookingsModule, MyBookingsModule, CheckoutModule, ListingsModule, SafetyModule, TrackingModule, ChatModule,
     VerificationModule, ProfileModule, BusModule, OutboxModule, DisputesModule, FraudModule, AnalyticsModule, AdminModule,
   ],
-  controllers: [HealthController],
+  controllers: [MoneyController,HealthController],
 })
 export class AppModule {}

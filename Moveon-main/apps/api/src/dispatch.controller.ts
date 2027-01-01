@@ -1,3 +1,5 @@
+import {bridge,relayEnabled} from './common/relay';
+import {checkChat} from './common/chat-policy';
 import {
   Body,
   Controller,
@@ -20,6 +22,9 @@ type Point = { name: string; lat: number; lng: number };
 type Fleet = { name: string; model: string; colour: string; plate: string; city: string; vehicle: string };
 type Position = { point: Point; at: number };
 type Trip = {
+  lastCall?:number;
+  bid?: {id:string; driver:string; amount:number; until:number};
+  base?:number;
   messages?: { driver: boolean; text: string; at: number }[];
   id: string;
   passenger: string;
@@ -72,6 +77,7 @@ function close(t: Trip, phase: string, now: number) {
   t.ended = now;
   t.pin = '';
   t.skip = [];
+  delete t.bid;
   delete t.messages;
 }
 export function dispatch(s: Store, uid: string, b: any, now = Date.now()) {
@@ -81,10 +87,11 @@ export function dispatch(s: Store, uid: string, b: any, now = Date.now()) {
   const action = b.action;
   for (const [id, l] of Object.entries(s.locations)) if (l.at < now - 90000) delete s.locations[id];
   for (const trip of s.trips) {
+    if (trip.bid && (trip.bid.until <= now || !s.locations[trip.bid.driver])) delete trip.bid;
     if (!trip.ended && trip.at + (trip.phase === 'waiting' ? 15 * 60000 : 48 * 3600000) < now)
       close(trip, 'expired', now);
   }
-  s.trips = s.trips.filter((t) => !t.ended || now - t.ended < 30 * 86400000);
+  // Retain completed trips for history and reconciliation.
   const mine = (t: Trip) => (driver ? t.driver === uid : t.passenger === uid);
   const current = () => s.trips.find((t) => !t.ended && mine(t));
   const eligible = (t: Trip) =>
@@ -99,6 +106,13 @@ export function dispatch(s: Store, uid: string, b: any, now = Date.now()) {
     !t.skip.includes(uid) &&
     km(s.locations[uid].point, t.from) <= 15;
   const active = current();
+  function raised(t:Trip) {
+    const cap = (t.base ?? t.amount) * 2;
+    if (t.kind !== 'ride' || t.phase !== 'waiting' || b.current !== t.amount ||
+        !Number.isSafeInteger(b.amount) || b.amount % 100 || b.amount <= t.amount || b.amount > cap)
+      bad('Refresh the fare and choose a higher amount within twice the original fare');
+    return b.amount as number;
+  }
   if ((action === 'location' || action === 'heartbeat') && driver) {
     if (action === 'heartbeat' && !s.locations[uid] && !active) bad('Availability expired. Go online again.');
     if (!profile) bad('Complete driver setup first');
@@ -153,26 +167,54 @@ export function dispatch(s: Store, uid: string, b: any, now = Date.now()) {
       created: now,
       eta: at + Math.ceil(8 + (distance * 75) / (kind === 'intercity' ? 50 : 22)) * 60000,
       phase: 'waiting',
-      amount,
+      amount, base:amount,
       pin: String(randomInt(1000, 10000)),
       failed: 0,
       skip: [],
     });
-  } else if (driver && (action === 'accept' || action === 'decline')) {
+  } else if (driver && (action === 'accept' || action === 'decline' || action === 'bid')) {
     const t = s.trips.find((t) => t.id === b.id);
     if (active || !t || !eligible(t)) return bad('Request no longer available. Refresh your offers.');
-    if (action === 'decline') t.skip.push(uid);
-    else {
+    if (action === 'decline') {
+      t.skip.push(uid);
+      if(t.bid?.driver === uid) delete t.bid;
+    } else if (action === 'bid') {
+      if (t.bid) bad('A fare offer is already under review');
+      t.bid = {id:randomUUID(), driver:uid, amount:raised(t), until:now+60000};
+    } else {
+      if (b.current !== t.amount) bad('Fare changed. Check the latest request.');
+      delete t.bid;
       t.driver = uid;
       t.phase = 'accepted';
     }
   } else if (action !== 'status') {
     if (!active || active.id !== b.id) return bad('Trip changed. Refresh and try again.');
-    if (action === 'message' && active.driver) {
+    if (!driver && action === 'raise' && active.phase==='waiting') {
+      if(now < active.created+30000) bad('Give nearby drivers 30 seconds to respond');
+      const amount=raised(active);
+      active.base ??= active.amount;
+      active.amount=amount;
+      active.skip=[];
+      delete active.bid;
+    } else if (!driver && active.phase==='waiting' && (action==='agree'||action==='reject')) {
+      const bid=active.bid;
+      if(!bid || b.bidId!==bid.id) return bad('Offer expired or changed');
+      if(action==='agree'){
+        const d=bid.driver;
+        if(!s.locations[d] || km(s.locations[d].point,active.from)>15 ||
+           s.profiles[d]?.vehicle!==active.vehicle || s.trips.some(t=>!t.ended&&t.driver===d))
+          return bad('Driver no longer available');
+        active.amount=bid.amount;
+        active.driver=d;
+        active.phase='accepted';
+      }
+      delete active.bid;
+    } else if (action === 'message' && active.driver) {
       const messages = (active.messages ??= []);
       if (messages.length && now - messages[messages.length - 1].at < 750)
         bad('Wait a moment before sending again');
       if (typeof b.text !== 'string' || !b.text.trim() || b.text.length > 300) bad('Enter a short message');
+      checkChat(b.text);
       messages.push({ driver, text: b.text.trim(), at: now });
       active.messages = messages.slice(-40);
     } else if (action === 'cancel' && active.phase !== 'riding') close(active, 'cancelled', now);
@@ -189,10 +231,13 @@ export function dispatch(s: Store, uid: string, b: any, now = Date.now()) {
   }
   const trip = current();
   function present(t: Trip) {
-    const { passenger, driver: assigned, skip, pin, failed, ...view } = t;
+    const { passenger, driver: assigned, skip, pin, failed, bid, lastCall, ...view } = t;
     const info = assigned ? s.profiles[assigned] : null;
     return {
       ...view,
+      canCall:!!assigned && !t.ended && relayEnabled() && (!lastCall || lastCall+60000<=now),
+      bid:bid && !driver ? {id:bid.id,amount:bid.amount,until:bid.until} : undefined,
+      canRaise:!driver && t.kind==='ride' && t.phase==='waiting' && now>=t.created+30000 && t.amount+1000<=(t.base??t.amount)*2,
       pin: !driver && t.phase === 'accepted' ? pin : undefined,
       driver:
         !t.ended && info
@@ -212,6 +257,8 @@ export function dispatch(s: Store, uid: string, b: any, now = Date.now()) {
             vehicle: t.vehicle,
             kind: t.kind,
             amount: t.amount,
+            canBid:t.kind==='ride' && !t.bid && t.amount+1000<=(t.base??t.amount)*2,
+            pending:t.bid?.driver===uid,
             at: t.at,
             km: Math.round(km(s.locations[uid].point, t.from) * 10) / 10,
             distance: Math.ceil(km(t.from, t.to)),
@@ -233,39 +280,6 @@ export function dispatch(s: Store, uid: string, b: any, now = Date.now()) {
 @UseGuards(JwtAuthGuard)
 export class DispatchController {
   constructor(@Inject(PG_POOL) private pool: Pool) {}
-  @Post('carpool')
-  async carpool(@CurrentUser() u: JwtPayload) {
-    if (!sandbox) throw new ForbiddenException();
-    return withTransaction(this.pool, async (c) => {
-      const user = (
-        await c.query('SELECT id FROM users WHERE id=$1 AND NOT flagged_duplicate FOR UPDATE', [u.sub])
-      ).rows[0];
-      if (!user) throw new ForbiddenException();
-      const reg = 'TEST-' + u.sub.replace(/-/g, '').slice(0, 12);
-      const v = (
-        await c.query(
-          `INSERT INTO vehicles(owner_id,registration_number,vehicle_type,seats,is_commercial,status,make,model,colour,body_style)
-      VALUES($1,$2,'CAR',4,false,'VERIFIED','Test','Sedan','White','Sedan')
-      ON CONFLICT(registration_number) DO UPDATE SET registration_number=EXCLUDED.registration_number WHERE vehicles.owner_id=$1 RETURNING id`,
-          [u.sub, reg],
-        )
-      ).rows[0];
-      if (!v) throw new ForbiddenException();
-      await c.query(
-        "INSERT INTO user_roles(user_id,role,status) VALUES($1,'CARPOOL_PUBLISHER','VERIFIED') ON CONFLICT DO NOTHING",
-        [u.sub],
-      );
-      for (const doc of ['LICENCE', 'DRIVER_PHOTO', 'VEHICLE_PHOTO']) {
-        await c.query(
-          `INSERT INTO documents(user_id,vehicle_id,doc_type,storage_key,status,expires_on)
-       SELECT $1,$2,$3,$4,'VERIFIED',CURRENT_DATE+30 WHERE NOT EXISTS
-        (SELECT 1 FROM documents WHERE user_id=$1 AND storage_key=$4 AND expires_on>=CURRENT_DATE)`,
-          [u.sub, doc === 'VEHICLE_PHOTO' ? v.id : null, doc, 'uat/sample/' + u.sub + '/' + doc],
-        );
-      }
-      return { id: v.id };
-    });
-  }
   @Get('profile') profile(@CurrentUser() u: JwtPayload) {
     return this.run(u.sub, { action: 'profile' });
   }
@@ -291,32 +305,55 @@ export class DispatchController {
       const before = JSON.stringify(s);
       let output: any;
       try {
-        if (b.action === 'save' || b.action === 'profile') {
-          if (b.action === 'save') {
-            if (s.trips.some((t) => !t.ended && t.driver === uid)) bad('Finish your trip before editing');
-            if (
-              !['Cab', 'Auto', 'Bike', 'Mini-truck'].includes(b.vehicle) ||
-              b.simulateDocuments !== true ||
-              !/^DEMO-[A-Z0-9]{1,8}$/.test(field(b.plate))
-            )
-              bad('Check test registration and documents');
-            s.profiles[uid] = {
-              name: field(b.name),
-              model: field(b.model),
-              colour: field(b.colour),
-              city: field(b.city),
-              plate: b.plate,
-              vehicle: b.vehicle,
-            };
+        if (b.action === 'save' || b.action === 'profile' || b.role==='driver' || b.action==='agree') {
+          const candidate=b.action==='agree'?s.trips.find(t=>t.id===b.id && t.passenger===uid)?.bid?.driver:uid;
+          if(!candidate) return bad('Offer no longer available');
+          const previous=s.profiles[candidate];
+          const plate=b.action==='save'?field(b.plate):previous?.plate;
+          const row=plate && (await c.query(`
+            SELECT u.full_name AS name,v.registration_number AS plate,v.make||' '||v.model AS model,v.colour,
+              CASE v.vehicle_type WHEN 'BIKE' THEN 'Bike' WHEN 'AUTO' THEN 'Auto'
+                WHEN 'MINI_TRUCK' THEN 'Mini-truck' ELSE 'Cab' END AS vehicle
+            FROM vehicles v JOIN users u ON u.id=v.owner_id
+            JOIN user_roles r ON r.user_id=u.id AND r.status='VERIFIED'
+              AND r.role::text=CASE WHEN v.vehicle_type='BIKE' THEN 'BIKE_PUBLISHER' ELSE 'TAXI_DRIVER' END
+            WHERE v.owner_id=$1 AND v.registration_number=$2 AND v.status='VERIFIED'
+            AND NOT u.flagged_duplicate AND u.full_name IS NOT NULL AND u.email IS NOT NULL
+            AND v.make IS NOT NULL AND v.model IS NOT NULL AND v.colour IS NOT NULL
+            AND (v.vehicle_type='BIKE' OR (v.is_commercial AND v.vehicle_type IN ('CAR','SUV','VAN','AUTO','MINI_TRUCK')))
+            AND NOT EXISTS (
+              SELECT FROM unnest(ARRAY['ID','LICENCE','DRIVER_PHOTO','RC','INSURANCE','VEHICLE_PHOTO','PERMIT']) AS req(k)
+              WHERE (k<>'PERMIT' OR v.is_commercial) AND NOT COALESCE((
+                SELECT d.status='VERIFIED' AND d.storage_key NOT LIKE 'uat/%' AND
+                  (d.expires_on>=CURRENT_DATE OR (d.expires_on IS NULL AND k NOT IN ('LICENCE','INSURANCE','PERMIT')))
+                FROM documents d WHERE d.user_id=u.id AND d.doc_type::text=k
+                  AND d.vehicle_id IS NOT DISTINCT FROM CASE WHEN k IN ('ID','LICENCE','DRIVER_PHOTO') THEN NULL ELSE v.id END
+                ORDER BY d.created_at DESC,d.id DESC LIMIT 1),false))
+          `,[candidate,plate])).rows[0];
+          if(b.action==='save'){
+            if(s.trips.some(t=>!t.ended&&t.driver===uid)) bad('Finish your trip before editing');
+            if(!row) bad('Select an approved vehicle with current documents and photos');
+            s.profiles[uid]={...row,city:field(b.city)};
             delete s.locations[uid];
+          } else if (row && previous) s.profiles[candidate]={...row,city:previous.city};
+          else {
+            delete s.locations[candidate];
+            delete s.profiles[candidate];
+            if(b.action==='agree') bad('Driver approval changed. Keep searching.');
           }
-          output = {
-            profile:
-              s.profiles[uid] ?? state.driverProfiles?.[uid] ?? state.driverProfiles?.['sim:' + uid] ?? null,
-            simulated: true,
-            last4: user.phone.slice(-4),
-          };
-          if (output.profile && !s.profiles[uid]) s.profiles[uid] = output.profile;
+        }
+        if (b.action === 'save' || b.action === 'profile') {
+          output={profile:s.profiles[uid]??null};
+        } else if (b.action==='call') {
+          const trip=s.trips.find(t=>t.id===b.id && t.driver && !t.ended &&
+            ['accepted','riding'].includes(t.phase) && (t.driver===uid || t.passenger===uid));
+          if(!trip || !relayEnabled() || trip.at+48*3600000<Date.now()) throw new ForbiddenException('Call unavailable');
+          if(trip.lastCall && Date.now()-trip.lastCall<60000) return bad('Wait a minute before calling again');
+          const other=trip.driver===uid?trip.passenger:trip.driver;
+          const recipient=(await c.query('SELECT phone FROM users WHERE id=$1 AND NOT flagged_duplicate',[other])).rows[0];
+          if(!recipient) throw new ForbiddenException();
+          trip.lastCall=Date.now();
+          output={from:user.phone,to:recipient.phone};
         } else if (b.action === 'qr') {
           const t = s.trips.find(
             (t) => t.id === b.id && (t.driver === uid || t.passenger === uid) && t.phase === 'completed',
@@ -335,6 +372,7 @@ export class DispatchController {
       return output;
     });
     if (result instanceof BadRequestException) throw result;
+    if(b.action==='call') return bridge(result.from,result.to);
     if (b.action === 'qr') return { qr: await sandboxQR(result.id, result.amount) };
     return result;
   }

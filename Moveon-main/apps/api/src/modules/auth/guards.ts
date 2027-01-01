@@ -12,12 +12,15 @@ export const CurrentUser = createParamDecorator((_d: unknown, ctx: ExecutionCont
 
 @Injectable()
 export class JwtAuthGuard implements CanActivate {
-  canActivate(ctx: ExecutionContext): boolean {
+  constructor(@Inject(PG_POOL) private pool:Pool){}
+  async canActivate(ctx: ExecutionContext): Promise<boolean> {
     const req = ctx.switchToHttp().getRequest();
     const h: string | undefined = req.headers['authorization'];
     if (!h?.startsWith('Bearer ')) throw new UnauthorizedException();
     const payload = verifyJwt(h.slice(7));
     if (!payload) throw new UnauthorizedException('Invalid or expired token');
+    if(!(await this.pool.query('SELECT 1 FROM users WHERE id=$1',[payload.sub])).rowCount)
+      throw new UnauthorizedException('Sign in again');
     req.user = payload;
     return true;
   }

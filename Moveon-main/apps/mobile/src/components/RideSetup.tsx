@@ -116,7 +116,7 @@ function Details({ car, refresh }: { car: Car; refresh: () => Promise<void> }) {
   const [values, set] = useState([car.make || '', car.model || '', car.colour || '']);
   const [style, choose] = useState(
     car.body_style ||
-      ({ BIKE: 'Bike', AUTO: 'Auto', VAN: 'Van', SUV: 'SUV', MINIBUS: 'Minibus' } as Record<string, string>)[
+      ({ MINI_TRUCK:'Mini-truck', BIKE: 'Bike', AUTO: 'Auto', VAN: 'Van', SUV: 'SUV', MINIBUS: 'Minibus' } as Record<string, string>)[
         car.type
       ] ||
       '',
@@ -169,7 +169,7 @@ export function Vehicles({
   selected?: string;
 }) {
   const t = useTheme();
-  const testing=React.useContext(Preview);
+  
   const [cars, list] = useState<Car[]>([]);
   const [reg, number] = useState(''),
     [seats, count] = useState(''),
@@ -248,11 +248,15 @@ export function Vehicles({
                       kind === 'LICENCE'
                         ? 'Choose driving licence'
                         : kind === 'DRIVER_PHOTO'
-                          ? 'Choose driver photo'
+                          ? 'Take a driver selfie'
                           : 'Choose vehicle photo'
                     }
                     run={async () => {
-                      const r = await Picker.launchImageLibraryAsync({ quality: 0.9 });
+                      if(kind==='DRIVER_PHOTO' && !(await Picker.requestCameraPermissionsAsync()).granted)
+                        throw Error('Allow camera access to take a selfie.');
+                      const r = kind==='DRIVER_PHOTO'
+                        ? await Picker.launchCameraAsync({cameraType:Picker.CameraType.front,quality:0.9})
+                        : await Picker.launchImageLibraryAsync({ quality: 0.9 });
                       if (r.canceled) return;
                       const a = r.assets[0];
                       const file = await manipulateAsync(
@@ -269,7 +273,7 @@ export function Vehicles({
                 )}
               </View>
             ))}
-            {!testing&&<ReviewPapers vehicleId={c.id} role={taxi?'TAXI_DRIVER':bike?'BIKE_PUBLISHER':'CARPOOL_PUBLISHER'}/>}
+            {<ReviewPapers vehicleId={c.id} role={taxi?'TAXI_DRIVER':bike?'BIKE_PUBLISHER':'CARPOOL_PUBLISHER'}/>}
             {preview?.id === c.id && (
               <>
                 <Image
@@ -296,7 +300,7 @@ export function Vehicles({
         <>
           {!bike && (
             <View style={{ flexDirection: 'row', flexWrap: 'wrap' }}>
-              {['CAR', 'SUV', 'VAN', ...(taxi ? ['AUTO'] : [])].map((k) => (
+              {['CAR', 'SUV', 'VAN', ...(taxi ? ['AUTO','MINI_TRUCK'] : [])].map((k) => (
                 <Button key={k} title={(type === k ? '✓ ' : '') + k} onPress={() => kind(k)} />
               ))}
             </View>

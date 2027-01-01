@@ -1,3 +1,4 @@
+import {checkChat} from '../../common/chat-policy';
 import {
   BadRequestException, ConflictException, ForbiddenException, HttpException, HttpStatus, Inject, Injectable, MessageEvent, NotFoundException,
 } from '@nestjs/common';
@@ -87,6 +88,7 @@ export class ChatService {
     const c = await this.conv(userId, convId);
     if (c.closed_at) throw new ConflictException('This conversation is closed');
     if (c.kind === 'BOOKING') {
+      checkChat(text);
       const r = await this.bookingParty(c.booking_id);
       if (!r || !this.chatOpen(r)) throw new ConflictException('Chat is closed for this booking');
       await this.assertNotBlocked(c.user_a, c.user_b);

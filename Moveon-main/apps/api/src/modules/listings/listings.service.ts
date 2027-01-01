@@ -192,6 +192,12 @@ export class ListingsService {
         if (veh.status !== 'VERIFIED') throw new ForbiddenException('Vehicle is not verified');
         if ((dto.category === 'BIKE_POOL') !== (veh.vehicle_type === 'BIKE'))
           throw new BadRequestException('Select a vehicle matching the ride category');
+        if (veh.vehicle_type==='MINI_TRUCK') throw new BadRequestException('Mini-trucks can only take parcels');
+        const approved=await c.query(`SELECT DISTINCT ON (doc_type) doc_type,status FROM documents
+          WHERE user_id=$1 AND ((doc_type='DRIVER_PHOTO' AND vehicle_id IS NULL) OR (doc_type='VEHICLE_PHOTO' AND vehicle_id=$2))
+          ORDER BY doc_type,created_at DESC,id DESC`,[userId,dto.vehicleId]);
+        if(approved.rowCount!==2 || approved.rows.some(r=>r.status!=='VERIFIED'))
+          throw new ForbiddenException('Driver and vehicle photos require approval');
         if (!veh.photo) throw new ForbiddenException('Submit a photo of this vehicle first');
         if (
           !veh.registration_number.trim() ||

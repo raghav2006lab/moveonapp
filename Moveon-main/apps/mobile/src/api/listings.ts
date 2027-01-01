@@ -4,6 +4,8 @@ import type { Place } from '../places';
 
 /** One search result. Prices are in paise. */
 export interface Ride {
+  transport?:string;
+  vehiclePhoto?:string;
   ac?: boolean;
   departures?: { id: string; at: string }[];
   listingId: string;

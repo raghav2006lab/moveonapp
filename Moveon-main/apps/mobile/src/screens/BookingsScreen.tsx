@@ -1,3 +1,4 @@
+import {Money} from '../components/Money';
 import {Preview} from '../theme';
 import {useAuth} from '../auth/AuthContext';
 import { TripOverview } from '../components/TripOverview';
@@ -14,7 +15,7 @@ import { categoryMeta, palette, useTheme } from '../theme';
 import { API_CONFIGURED } from '../config';
 import { ApiError } from '../api/client';
 import { BookingSummary, myBookings } from '../api/bookings';
-import { demoBookings, DEMO_LABEL } from '../data/demo';
+
 import { bookingLabel, paymentLabel, tripLabel } from '../statusLabels';
 import { formatDeparture, rupees } from '../format';
 import type { RootStackParamList } from '../navigation/types';
@@ -65,35 +66,7 @@ export function BookingsScreen() {
     <Text style={{color:t.sub}}>After you book or publish a ride, your trips and messages will appear here.</Text>
     <Pressable onPress={()=>nav.dispatch(CommonActions.navigate('Explore'))}><Text style={{color:t.primary,paddingVertical:14}}>Explore rides →</Text></Pressable>
   </View>;
-  if (!API_CONFIGURED)
-    return (
-      <ScrollView
-        style={{ backgroundColor: t.bg }}
-        contentContainerStyle={{ paddingTop: insets.top + 12, paddingHorizontal: 16, gap: 12 }}
-      >
-        <Text style={{ color: t.text, fontSize: 24, fontWeight: '800' }}>Bookings</Text>
-        <Text style={{ color: t.sub, fontSize: 12 }}>{DEMO_LABEL}</Text>
-        {demoBookings.map((b) => (
-          <View
-            key={b.id}
-            style={{
-              backgroundColor: t.surface,
-              borderColor: t.border,
-              borderWidth: 1,
-              borderRadius: 16,
-              padding: 16,
-              gap: 6,
-            }}
-          >
-            <Text style={{ color: t.text, fontWeight: '700' }}>{b.route}</Text>
-            <Text style={{ color: t.sub }}>{b.when}</Text>
-            <Text style={{ color: t.text }}>Booking: {bookingLabel(b.bookingStatus)}</Text>
-            <Text style={{ color: t.text }}>Payment: {(trial?'Sandbox · no charge':paymentLabel(b.paymentStatus))}</Text>
-            <Text style={{ color: t.text }}>Journey: {(trial&&b.bookingStatus==='COMPLETED'?'Completed':tripLabel(b.tripStatus))}</Text>
-          </View>
-        ))}
-      </ScrollView>
-    );
+  if (!API_CONFIGURED) return <Text style={{padding:24,color:t.text}}>Bookings are offline. Connect to MoveOn to view your trips.</Text>;
 
   return (
     <View style={{ flex: 1, backgroundColor: t.bg, paddingTop: insets.top + 12 }}>
@@ -213,6 +186,7 @@ export function BookingsScreen() {
                   {(trial&&b.bookingStatus==='COMPLETED'?'Completed':tripLabel(b.tripStatus))}
                 </Text>
               </Pressable>
+              {b.bookingStatus==='COMPLETED' && ['CAR_POOL','TAXI','OFFICE_COMMUTE'].includes(b.category) && <Money trip={b.bookingId}/>}
               {b.bookingStatus === 'CONFIRMED' && (
                 <Pressable
                   accessibilityRole="button"

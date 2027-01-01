@@ -1,3 +1,5 @@
+import {MoneyController} from './modules/wallet/money.controller';
+import {VerificationModule} from './modules/verification/verification.module';
 import {sandbox} from './sandbox';
 import {DispatchController} from './dispatch.controller';
 import {TrialWorker} from './trial-worker';
@@ -30,8 +32,8 @@ class PreviewSeatsController {
 }
 
 @Module({
-  imports: [ProfileModule, DbModule, AuthModule, ListingsModule, CheckoutModule, MyBookingsModule, TrackingModule, ChatModule],
-  controllers: [PreviewSeatsController, ...(sandbox?[DispatchController]:[TrialPricingController, InstantController]), HealthController, TripsController],
+  imports: [...(sandbox ? [VerificationModule] : []), ProfileModule, DbModule, AuthModule, ListingsModule, CheckoutModule, MyBookingsModule, TrackingModule, ChatModule],
+  controllers: [MoneyController,PreviewSeatsController, ...(sandbox?[DispatchController]:[TrialPricingController, InstantController]), HealthController, TripsController],
   providers: [BusService, TripsService,...(sandbox?[]:[TrialWorker])],
 })
 export class RidePreviewModule {}

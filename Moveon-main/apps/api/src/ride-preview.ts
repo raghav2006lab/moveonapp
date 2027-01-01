@@ -47,6 +47,7 @@ export function configureRidePreview(env: NodeJS.ProcessEnv) {
 }
 
 export async function seedRidePreview(pool: Pool, phones: { passenger: string; driver: string }) {
+  if(process.env.NODE_ENV!=='test')throw Error('Fixtures are limited to automated tests');
   await withTransaction(pool, async (c) => {
     const check = await c.query(
       "SELECT current_database() AS db, EXISTS(SELECT FROM schema_migrations WHERE name='015_dropoff.sql') AS ready",

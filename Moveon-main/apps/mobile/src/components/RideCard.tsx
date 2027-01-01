@@ -1,5 +1,5 @@
 import React from 'react';
-import { View, Text, Pressable, StyleSheet } from 'react-native';
+import { Image, View, Text, Pressable, StyleSheet } from 'react-native';
 import { categoryMeta, palette, useTheme } from '../theme';
 import type { Ride } from '../api/listings';
 import { formatDeparture, rupees } from '../format';
@@ -17,6 +17,8 @@ export function RideCard({ ride, onPress }: { ride: Ride; onPress?: () => void }
       accessibilityLabel={`${m.label}. ${ride.origin} to ${ride.destination}. ${formatDeparture(ride.departsAt)}. ${seats}. ${rupees(ride.pricePerSeat)} per seat. ${who}.`}
       style={({ pressed }) => [s.card, { backgroundColor: t.surface, borderColor: m.color, opacity: pressed ? 0.92 : 1 }]}
     >
+      {!!ride.vehiclePhoto && <Image accessibilityLabel="Approved vehicle photo" source={{uri:ride.vehiclePhoto}} style={{height:145,width:'100%',borderRadius:12}}/>}
+      {!!ride.transport && <Text style={{color:t.text,fontWeight:'700'}}>{ride.transport}</Text>}
       <View style={s.top}>
         <Text style={{ color: t.text, fontSize: 16, fontWeight: '700', flex: 1 }}>{ride.origin} {'\u2192'} {ride.destination}</Text>
         <Text style={{ color: t.dark?t.primary:m.color, fontWeight: '700' }}>{m.label}</Text>

@@ -42,10 +42,11 @@ export class VerificationService {
   async addVehicle(userId: string, b: { vehicleType: string; registrationNumber: string; isCommercial?: boolean; seats: number }) {
     const reg = String(b?.registrationNumber ?? '').toUpperCase().replace(/[\s-]/g, '');
     if (!REG_RE.test(reg) && !BH_RE.test(reg)) throw new BadRequestException('Enter a valid registration number');
-    if (!['CAR', 'SUV', 'VAN', 'MINIBUS', 'BIKE', 'AUTO'].includes(b?.vehicleType)) throw new BadRequestException('Unknown vehicle type');
+    if (!['CAR', 'SUV', 'VAN', 'MINIBUS', 'BIKE', 'AUTO','MINI_TRUCK'].includes(b?.vehicleType)) throw new BadRequestException('Unknown vehicle type');
     if(b.isCommercial && (await this.pool.query('SELECT 1 FROM users WHERE id=$1 AND flagged_duplicate',[userId])).rowCount)
       throw new ForbiddenException('Duplicate account review required before commercial registration');
     if (!Number.isInteger(b.seats) || b.seats < 2 || b.seats > 20) throw new BadRequestException('Seats must be 2-20 including the driver');
+    if(b.vehicleType==='MINI_TRUCK' && !b.isCommercial) throw new BadRequestException('Commercial registration required');
     if(b.vehicleType==='AUTO' && (!b.isCommercial||b.seats>4)) throw new BadRequestException('Auto requires commercial registration and at most 4 seats');
     if (b.vehicleType === 'BIKE' && (b.isCommercial || b.seats !== 2)) throw new BadRequestException('A bike has 2 seats and cannot be listed as commercial here');
     const r = await this.pool.query(

@@ -260,20 +260,6 @@ export function PublishScreen() {
           ) : (
             <>
               <PersonalInfo ready={ready} />
-              {trial && cat !== 'TAXI' ? (
-                <Button
-                  title={vehicleId ? '✓ Test sedan · 3 passenger seats' : 'Use sample car & documents'}
-                  onPress={async () => {
-                    try {
-                      const r = await api<{ id: string }>('/dispatch/carpool', { method: 'POST' });
-                      vehicle(r.id);
-                      cap(3);
-                    } catch (e) {
-                      Alert.alert('Test vehicle unavailable', (e as Error).message);
-                    }
-                  }}
-                />
-              ) : (
                 <Vehicles
                   cat={cat}
                   key={cat}
@@ -284,7 +270,6 @@ export function PublishScreen() {
                     setSeats((n) => Math.min(n, max));
                   }}
                 />
-              )}
             </>
           )}
           <Text style={{ color: t.sub }}>
@@ -371,7 +356,7 @@ export function PublishScreen() {
           </Text>
           <Text style={{ color: t.sub }}>{complete ? '✓' : '○'} Personal information</Text>
           <Text style={{ color: t.sub }}>
-            {vehicleId ? '✓' : '○'} {trial && cat !== 'TAXI' ? 'Test sedan' : 'Verified vehicle with photo'}
+            {vehicleId ? '✓' : '○'} Verified vehicle with photo
           </Text>
           <Text style={{ color: t.sub }}>
             {preview && departure.getTime() > Date.now() ? '✓' : '○'} Future departure and fare
